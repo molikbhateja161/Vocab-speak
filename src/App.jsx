@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Header from "./components/Header.jsx";
 import CategoryPicker from "./components/CategoryPicker.jsx";
 import TopicCard from "./components/TopicCard.jsx";
+import SnowField from "./components/SnowField.jsx";
 import SessionScreen from "./components/SessionScreen.jsx";
 import StatsPanel from "./components/StatsPanel.jsx";
 import CustomTopicModal from "./components/CustomTopicModal.jsx";
@@ -57,6 +58,7 @@ export default function App() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historySaveState, setHistorySaveState] = useState({ status: "" });
   const [coachingState, setCoachingState] = useState({ status: "idle" });
+  const stageRef = useRef(null);
   const saveRunRef = useRef(0);
   const coachRunRef = useRef(0);
   const savedSessionRef = useRef(null);
@@ -330,7 +332,11 @@ export default function App() {
         streak={lastPracticeDate === dateKey() || lastPracticeDate === yesterdayKey() ? streak : 0}
       />
 
-      <div className={`stage-fade ${leaving ? "is-leaving" : "is-entering"}`}>
+      {renderedStage !== "session" && <SnowField targetRef={stageRef} />}
+      <div
+        ref={stageRef}
+        className={`stage-fade ${leaving ? "is-leaving" : "is-entering"} ${renderedStage !== "session" ? "snow-stage" : ""}`}
+      >
         {renderedStage === "select" && (
           <main className="select-stage home-stage">
             <section className="home-hero">
