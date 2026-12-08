@@ -13,7 +13,7 @@ import { useAuth } from "./hooks/useAuth.js";
 import { useTheme } from "./hooks/useTheme.js";
 import { savePracticeSession, saveSessionEvaluation } from "./lib/sessionHistory.js";
 import { evaluateTranscript } from "./lib/coach.js";
-import { getRandomTopic, TOPICS, DIFFICULTIES } from "./data/topics.js";
+import { getRandomTopic, getTopicsByFilter, TOPICS, DIFFICULTIES } from "./data/topics.js";
 import { analyzeSpeech } from "./lib/analyzeSpeech.js";
 import { analyzeVocabulary } from "./lib/analyzeVocabulary.js";
 import { analyzeAudio } from "./lib/analyzeAudio.js";
@@ -369,7 +369,7 @@ export default function App() {
                     <p className="eyebrow">THE PROMPT DECK</p>
                     <h2 id="prompt-section-title">What’s on your mind?</h2>
                   </div>
-                  <span className="prompt-count">{combinedPool.length} prompts</span>
+                  <span className="prompt-count">{getTopicsByFilter(combinedPool, { category, difficulty }).length} prompts</span>
                 </div>
                 <CategoryPicker
                   category={category}

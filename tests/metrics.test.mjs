@@ -58,3 +58,40 @@ test("pitch handles both ends of the supported speaking range", () => {
     assert.ok(Math.abs(detectPitch(buffer, 48000) - hz) < 2, `pitch ${hz} Hz`);
   }
 });
+
+test("topic bank has 120 topics balanced across categories and difficulty levels", () => {
+  assert.equal(TOPICS.length, 120);
+  assert.equal(new Set(TOPICS.map((topic) => topic.id)).size, 120);
+  assert.equal(new Set(TOPICS.map((topic) => topic.title.toLowerCase())).size, 120);
+  for (const category of CATEGORIES) {
+    assert.equal(TOPICS.filter((topic) => topic.category === category.id).length, 20, category.id);
+    for (const difficulty of DIFFICULTIES) {
+      const count = TOPICS.filter((topic) =>
+        topic.category === category.id && topic.difficulty === difficulty.id).length;
+      assert.ok(count >= 6 && count <= 7, `${category.id}/${difficulty.id} has ${count}`);
+    }
+  }
+  for (const difficulty of DIFFICULTIES) {
+    assert.equal(TOPICS.filter((topic) => topic.difficulty === difficulty.id).length, 40, difficulty.id);
+  }
+});
+
+test("every topic has eight unique helper keywords and beginner keywords stay simple", () => {
+  const averageLength = (level) => {
+    const words = TOPICS.filter((topic) => topic.difficulty === level).flatMap((topic) => topic.keywords);
+    return words.reduce((sum, word) => sum + word.length, 0) / words.length;
+  };
+  for (const topic of TOPICS) {
+    assert.ok(topic.title && topic.prompt, topic.id);
+    assert.equal(topic.keywords.length, 8, topic.id);
+    assert.equal(new Set(topic.keywords).size, 8, topic.id);
+    if (topic.difficulty === "beginner") {
+      for (const keyword of topic.keywords) {
+        const parts = keyword.split(" ");
+        assert.ok(parts.length <= 2 && parts.every((part) => part.length <= 12), `${topic.id}: ${keyword}`);
+      }
+    }
+  }
+  assert.ok(averageLength("beginner") < averageLength("intermediate"));
+  assert.ok(averageLength("intermediate") < averageLength("advanced"));
+});
