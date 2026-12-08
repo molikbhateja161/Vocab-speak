@@ -9,16 +9,16 @@ export default function TimerRing({ elapsedSeconds, targetSeconds, listening }) 
   const offset = circumference * (1 - progress);
 
   return (
-    <div className="timer-ring">
+    <div className="timer-ring" aria-label={`Elapsed ${formatDuration(elapsedSeconds)} of ${formatDuration(targetSeconds)}`}>
       <svg width="200" height="200" viewBox="0 0 200 200" className="timer-svg">
-        <circle cx="100" cy="100" r={radius} fill="none" stroke="rgba(245,241,232,0.08)" strokeWidth="10" />
+        <circle cx="100" cy="100" r={radius} fill="none" stroke="var(--line-soft)" strokeWidth="10" />
         <circle
           className="timer-ring-progress"
           cx="100"
           cy="100"
           r={radius}
           fill="none"
-          stroke={pastTarget ? "#F2C14E" : "#FF5D73"}
+          stroke={pastTarget ? "var(--amber)" : "var(--coral)"}
           strokeWidth="10"
           strokeLinecap="round"
           strokeDasharray={circumference}

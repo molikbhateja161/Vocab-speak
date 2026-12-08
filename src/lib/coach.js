@@ -1,21 +1,30 @@
 const ERROR_MESSAGES = {
-  sign_in_required: "Sign in to get AI feedback for this session.",
+  sign_in_required: "Your sign-in needs refreshing. Retry or sign in again; guest feedback is also available.",
   model_not_configured: "AI feedback is not configured yet. Add GEMINI_API_KEY to Vercel and redeploy.",
   supabase_server_config_missing: "The coaching service cannot verify your account. Check the Supabase Vercel integration settings.",
   supabase_unavailable: "Supabase could not verify your account right now. Try again shortly.",
-  coaching_quota_not_configured: "Update the Supabase schema to enable the coaching request limit, then try again.",
+  coaching_quota_not_configured: "The Supabase schema or SUPABASE_SERVICE_ROLE_KEY is not set up for AI feedback. Run the full supabase/schema.sql, confirm the service-role key is set in Vercel, then try again.",
+  usage_limit_not_configured: "Guest feedback limits are not configured yet. Run the updated supabase/schema.sql, then try again.",
   invalid_session_details: "The selected topic or difficulty could not be sent. Try again.",
   daily_limit_reached: "You have used today's 5 AI feedback requests. Try again tomorrow.",
   model_rate_limited: "Gemini is busy or its request quota has been reached. Try again later.",
   model_key_invalid: "Gemini rejected the API key. Check GEMINI_API_KEY in Vercel settings.",
   transcript_too_long: "This transcript is too long to score in one request.",
   model_unavailable: "Gemini could not be reached. Try again in a moment.",
+  evaluation_pending: "This evaluation is still running. Wait a moment, then retry.",
+  request_id_conflict: "This request belongs to different session details. Start a new session.",
+  invalid_request_id: "This session has an invalid evaluation ID. Start a new session.",
+  evaluation_settlement_failed: "Feedback could not be finalized. Wait two minutes, then retry this request.",
 };
 
-export async function evaluateTranscript({ supabase, transcript, topic, topicPrompt, difficulty, geminiApiKey }) {
-  const { data, error } = await supabase.auth.getSession();
-  const accessToken = data.session?.access_token;
-  if (error || !accessToken) throw new Error(ERROR_MESSAGES.sign_in_required);
+export async function evaluateTranscript({ supabase, transcript, topic, topicPrompt, difficulty, geminiApiKey, requestId }) {
+  let accessToken = "";
+  try {
+    const session = await supabase?.auth?.getSession?.();
+    accessToken = session?.data?.session?.access_token || "";
+  } catch {
+    // The endpoint supports guests when there is no browser session.
+  }
 
   let response;
   try {
@@ -23,13 +32,14 @@ export async function evaluateTranscript({ supabase, transcript, topic, topicPro
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(geminiApiKey ? { "X-Gemini-Api-Key": geminiApiKey } : {}),
       },
-      body: JSON.stringify({ transcript, topic, topicPrompt, difficulty }),
+      body: JSON.stringify({ transcript, topic, topicPrompt, difficulty, requestId }),
+      signal: AbortSignal.timeout(28_000),
     });
   } catch {
-    throw new Error("Could not reach the coaching function. On your computer, run the project with Vercel Dev to use its API route.");
+    throw new Error("Could not reach the coaching function. Check your connection and retry.");
   }
 
   const payload = await response.json().catch(() => ({}));
@@ -42,5 +52,9 @@ export async function evaluateTranscript({ supabase, transcript, topic, topicPro
   return {
     score: Math.max(0, Math.min(100, Math.round(payload.score))),
     suggestions: payload.suggestions.filter((item) => typeof item === "string").slice(0, 3),
+    onTopic: payload.onTopic,
+    model: payload.model,
+    rubricVersion: payload.rubricVersion,
+    requestId: payload.requestId,
   };
 }

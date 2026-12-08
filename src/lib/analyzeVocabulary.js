@@ -41,12 +41,13 @@ export function analyzeVocabulary(transcript, { segments = [], keywords = [], du
   }
   // Bands hedged on purpose — MATR is an estimate on short sessions.
   const diversity = matr ?? ttr;
-  const diversityLabel =
-    diversity < 0.65 ? "repetitive" : diversity <= 0.78 ? "steady range" : "wide vocabulary";
+  const diversityLabel = wordCount < MATR_WINDOW
+    ? "not enough words to classify"
+    : diversity < 0.65 ? "repetitive" : diversity <= 0.78 ? "steady range" : "wide vocabulary";
 
   // Content-word overuse: stopwords, fillers, and the topic's own keywords
   // excluded (using a prompted keyword is the exercise, not overuse).
-  const excluded = new Set([...STOPWORDS, ...FILLER_WORDS, ...keywords.map((k) => k.toLowerCase())]);
+  const excluded = new Set([...STOPWORDS, ...FILLER_WORDS, ...keywords.flatMap(tokensOf)]);
   const freq = new Map();
   for (const tok of tokens) {
     if (excluded.has(tok) || tok.length < 3) continue;

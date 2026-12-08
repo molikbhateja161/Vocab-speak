@@ -60,6 +60,11 @@ export default function TopicCard({ topic, spinning, spinDisplay, justLanded, on
               <span className="spin-dot" />
             </div>
           </div>
+        ) : !topic ? (
+          <div className="topic-detail" role="status">
+            <h2 className="topic-title">No matching topics yet</h2>
+            <p className="topic-prompt">Choose another category or difficulty, or add your own topic.</p>
+          </div>
         ) : (
           <div className="topic-detail" key={topic?.id}>
             <div>

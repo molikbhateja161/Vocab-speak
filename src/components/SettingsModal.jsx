@@ -2,44 +2,75 @@ import { useEffect, useState } from "react";
 import Modal from "./Modal.jsx";
 import "./SettingsModal.css";
 
-export default function SettingsModal({ open, onClose, geminiApiKey, onSaveGeminiApiKey }) {
-  const [draft, setDraft] = useState(geminiApiKey || "");
+export default function SettingsModal({
+  open,
+  onClose,
+  geminiApiKey,
+  onSaveGeminiApiKey,
+  groqApiKey,
+  onSaveGroqApiKey,
+}) {
+  const [geminiDraft, setGeminiDraft] = useState(geminiApiKey || "");
+  const [groqDraft, setGroqDraft] = useState(groqApiKey || "");
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setDraft(geminiApiKey || "");
+      setGeminiDraft(geminiApiKey || "");
+      setGroqDraft(groqApiKey || "");
       setSaved(false);
     }
-  }, [open, geminiApiKey]);
+  }, [open, geminiApiKey, groqApiKey]);
 
   const save = (event) => {
     event.preventDefault();
-    onSaveGeminiApiKey(draft.trim());
+    onSaveGeminiApiKey(geminiDraft.trim());
+    onSaveGroqApiKey(groqDraft.trim());
     setSaved(true);
   };
 
   return (
-    <Modal open={open} onClose={onClose}>
+    <Modal open={open} onClose={onClose} title="Settings">
       <h3 className="modal-title">Settings</h3>
       <form onSubmit={save} className="settings-key-form">
-        <label className="label-xs" htmlFor="gemini-api-key">Your Gemini API key</label>
+        <label className="label-xs" htmlFor="gemini-api-key">Gemini API key</label>
         <input
           id="gemini-api-key"
           type="password"
           autoComplete="off"
           spellCheck="false"
-          value={draft}
-          onChange={(event) => { setDraft(event.target.value); setSaved(false); }}
-          placeholder="Paste your Gemini API key"
+          value={geminiDraft}
+          onChange={(event) => { setGeminiDraft(event.target.value); setSaved(false); }}
+          placeholder="Optional personal Gemini key"
+          className="input"
+        />
+        <label className="label-xs" htmlFor="groq-api-key">Groq API key</label>
+        <input
+          id="groq-api-key"
+          type="password"
+          autoComplete="off"
+          spellCheck="false"
+          value={groqDraft}
+          onChange={(event) => { setGroqDraft(event.target.value); setSaved(false); }}
+          placeholder="Optional personal Groq key"
           className="input"
         />
         <p className="modal-text settings-key-note">
-          Stored only in this browser. It is sent with your transcript for scoring and is not saved to your account. Leave blank to use the app’s configured key.
+          The app's server-side Gemini and Groq keys are used by default. Add a personal key here to override the app key for this page session; personal keys stay in memory and clear when the page reloads or closes. Gemini is used for live transcription and feedback. Groq is used for post-session transcription. Neither personal key is saved to your account.
         </p>
-        {saved && <p className="settings-saved" role="status">API key saved on this device.</p>}
+        {saved && <p className="settings-saved" role="status">API key updated for this page session.</p>}
         <div className="settings-actions">
-          {geminiApiKey && <button type="button" className="btn-ghost" onClick={() => { setDraft(""); onSaveGeminiApiKey(""); setSaved(true); }}>Remove key</button>}
+          {(geminiApiKey || groqApiKey) && (
+            <button type="button" className="btn-ghost" onClick={() => {
+              setGeminiDraft("");
+              setGroqDraft("");
+              onSaveGeminiApiKey("");
+              onSaveGroqApiKey("");
+              setSaved(true);
+            }}>
+              Remove keys
+            </button>
+          )}
           <button type="submit" className="btn-primary">Save key</button>
         </div>
       </form>

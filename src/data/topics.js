@@ -268,8 +268,8 @@ export function getTopicsByFilter(pool, { category, difficulty }) {
 }
 
 export function getRandomTopic(pool, { category = "all", difficulty = "all", excludeId = null } = {}) {
-  const filtered = getTopicsByFilter(pool, { category, difficulty }).filter((t) => t.id !== excludeId);
-  const source = filtered.length ? filtered : pool.filter((t) => t.id !== excludeId);
-  const finalSource = source.length ? source : pool;
-  return finalSource[Math.floor(Math.random() * finalSource.length)];
+  const matches = getTopicsByFilter(pool, { category, difficulty });
+  const alternatives = matches.filter((t) => t.id !== excludeId);
+  const source = alternatives.length ? alternatives : matches;
+  return source.length ? source[Math.floor(Math.random() * source.length)] : null;
 }

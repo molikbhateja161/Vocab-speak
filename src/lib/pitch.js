@@ -6,7 +6,7 @@
 // looks unvoiced/too noisy.
 
 const MIN_HZ = 50; // below typical vocal range
-const MAX_HZ = 400; // above typical speaking range
+const MAX_HZ = 500;
 const YIN_THRESHOLD = 0.15;
 const RMS_GATE = 0.008; // below this the frame is silence/unvoiced
 
@@ -34,7 +34,9 @@ export function detectPitch(samples, sampleRate) {
   // Difference function d(tau) over a fixed window.
   const window = n - maxLag;
   const d = new Float32Array(maxLag + 1);
-  for (let tau = minLag; tau <= maxLag; tau++) {
+  // CMND normalization needs every lower lag, even those outside the search
+  // range. Leaving them at zero causes octave errors near the upper limit.
+  for (let tau = 1; tau <= maxLag; tau++) {
     let sum = 0;
     for (let j = 0; j < window; j++) {
       const diff = buf[j] - buf[j + tau];

@@ -10,7 +10,7 @@ export function useAuth() {
     let active = true;
     supabase.auth.getSession().then(({ data }) => {
       if (active) setUser(data.session?.user ?? null);
-    });
+    }).catch(() => { if (active) setUser(null); });
 
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);

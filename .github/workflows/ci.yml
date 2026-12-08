@@ -1,0 +1,24 @@
+name: Checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - name: Expose PostgreSQL server binaries
+        run: echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Install Chromium for real local Whisper inference
+        run: npx playwright install --with-deps chromium
+      - name: Verify local Whisper with real speech and MediaRecorder audio
+        run: npm run test:whisper
+      - run: npm audit --omit=dev

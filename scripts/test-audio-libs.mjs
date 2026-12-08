@@ -112,7 +112,7 @@ check("analyzeSpeech merges stripped fillers",
   s1.fillerTotal === 1 && s1.fillerCounts.um === 1 && s1.strippedFillerTotal === 1,
   JSON.stringify(s1.fillerCounts));
 check("merged ratio uses transcript word count", s1.fillerRatio === 50, `${s1.fillerRatio}`);
-const s2 = analyzeSpeech("you know i said", { durationSeconds: 10 });
+const s2 = analyzeSpeech("um i said", { durationSeconds: 10 });
 check("no stripped input keeps totals unchanged",
   s2.fillerTotal === 1 && s2.strippedFillerTotal === 0, `total ${s2.fillerTotal}`);
 

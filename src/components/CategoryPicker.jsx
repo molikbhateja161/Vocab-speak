@@ -43,6 +43,7 @@ function PillGroup({ label, active, onChange, options, getId, getLabel }) {
             <button
               key={id}
               data-id={id}
+              aria-pressed={isActive}
               onClick={() => onChange(id)}
               className={`pill ${isActive ? "active" : ""}`}
             >

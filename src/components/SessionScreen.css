@@ -48,6 +48,37 @@
   font-size: 1rem;
 }
 
+.transcription-choice {
+  display: grid;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 24rem;
+}
+.transcription-choice label {
+  text-align: center;
+}
+.transcription-select {
+  width: 100%;
+  color: var(--chalk);
+  background: rgba(17, 37, 31, 0.92);
+}
+.transcription-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  text-align: center;
+  color: rgba(201, 195, 180, 0.7);
+}
+.session-provider-warning {
+  max-width: 26rem;
+  text-align: center;
+  color: var(--coral);
+  font-size: 0.8125rem;
+}
+.session-provider-warning p {
+  margin: 0;
+}
+
 .session-running {
   display: flex;
   width: 100%;

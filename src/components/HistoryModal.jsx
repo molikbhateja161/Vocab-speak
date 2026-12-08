@@ -42,7 +42,7 @@ export default function HistoryModal({ open, onClose, supabase, user }) {
   };
 
   return (
-    <Modal open={open} onClose={onClose} panelClassName="history-modal">
+    <Modal open={open} onClose={onClose} panelClassName="history-modal" title="Practice history">
       <div className="history-heading">
         <div>
           <p className="label-xs">your account</p>
@@ -72,6 +72,21 @@ export default function HistoryModal({ open, onClose, supabase, user }) {
               </button>
             </div>
             {session.topic_prompt && <p className="history-prompt">{session.topic_prompt}</p>}
+            {session.metrics && (
+              <p className="history-meta">
+                {session.metrics.wpm ?? "—"} wpm · {session.metrics.fillerTotal ?? 0} transcript fillers
+                {session.metrics.audio ? ` · ${session.metrics.audio.pauseCount} estimated pauses` : ""}
+              </p>
+            )}
+            {session.ai_evaluation && (
+              <details className="history-transcript">
+                <summary>AI feedback · {session.ai_evaluation.score}/100</summary>
+                <ul>{session.ai_evaluation.suggestions?.map((suggestion, i) => <li key={i}>{suggestion}</li>)}</ul>
+                <p className="history-meta">
+                  Model: {session.ai_evaluation.model ?? "unknown"} · rubric {session.ai_evaluation.rubricVersion ?? "unknown"}
+                </p>
+              </details>
+            )}
             {session.transcript ? (
               <details className="history-transcript">
                 <summary>View transcript</summary>

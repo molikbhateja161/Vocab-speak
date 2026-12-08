@@ -1,0 +1,86 @@
+.theme-toggle {
+  --toggle-glow: rgba(240, 177, 52, 0.62);
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 62px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(179, 129, 28, 0.55);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fff1c4, #f6cf6d);
+  cursor: pointer;
+  box-shadow: 0 0 0 3px rgba(240, 177, 52, 0.16), 0 0 16px var(--toggle-glow), 0 0 32px rgba(240, 177, 52, 0.3);
+  animation: theme-toggle-glow 2.8s ease-in-out infinite;
+  transition: background 0.3s ease, border-color 0.3s ease;
+}
+
+.theme-toggle.is-dark {
+  --toggle-glow: rgba(150, 140, 255, 0.7);
+  border-color: rgba(176, 170, 255, 0.7);
+  background: linear-gradient(135deg, #202552, #3d3f86);
+  box-shadow: 0 0 0 3px rgba(150, 140, 255, 0.2), 0 0 16px var(--toggle-glow), 0 0 32px rgba(120, 110, 255, 0.38);
+}
+
+.theme-toggle-icon {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.95rem;
+  line-height: 1;
+  transition: opacity 0.25s ease;
+}
+
+.theme-toggle-sun { right: 9px; color: #7a5200; opacity: 0.85; }
+.theme-toggle-moon { left: 9px; color: #e7e4ff; opacity: 0.85; }
+.theme-toggle:not(.is-dark) .theme-toggle-moon,
+.theme-toggle.is-dark .theme-toggle-sun { opacity: 0; }
+
+.theme-toggle-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fffdf5;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3), 0 0 10px var(--toggle-glow);
+  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.3s ease;
+}
+
+.theme-toggle.is-dark .theme-toggle-thumb {
+  background: #eceaff;
+  transform: translateX(28px);
+}
+
+.theme-toggle:hover { filter: brightness(1.08); }
+
+.theme-toggle:focus-visible {
+  outline: 3px solid #1d6fd1;
+  outline-offset: 3px;
+}
+
+@keyframes theme-toggle-glow {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(240, 177, 52, 0.14), 0 0 12px var(--toggle-glow), 0 0 24px rgba(240, 177, 52, 0.22); }
+  50% { box-shadow: 0 0 0 4px rgba(240, 177, 52, 0.22), 0 0 20px var(--toggle-glow), 0 0 40px rgba(240, 177, 52, 0.38); }
+}
+
+.theme-toggle.is-dark {
+  animation-name: theme-toggle-glow-dark;
+}
+
+@keyframes theme-toggle-glow-dark {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(150, 140, 255, 0.16), 0 0 12px var(--toggle-glow), 0 0 24px rgba(120, 110, 255, 0.28); }
+  50% { box-shadow: 0 0 0 4px rgba(150, 140, 255, 0.26), 0 0 20px var(--toggle-glow), 0 0 40px rgba(120, 110, 255, 0.46); }
+}
+
+@media (max-width: 520px) {
+  .theme-toggle { width: 54px; height: 30px; }
+  .theme-toggle-thumb { width: 22px; height: 22px; }
+  .theme-toggle.is-dark .theme-toggle-thumb { transform: translateX(24px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle, .theme-toggle.is-dark { animation: none; }
+  .theme-toggle-thumb { transition: none; }
+}
