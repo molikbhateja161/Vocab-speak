@@ -201,9 +201,14 @@ test("session waits for permission before starting and never starts recognition 
   window.SpeechRecognition = Recognition;
   const view = render(createElement(SessionScreen, {
     topic: { title: "Test topic", prompt: "Speak", keywords: [] },
-    targetSeconds: 120, onFinish() {}, onExit() {},
+    targetSeconds: 120, onFinish() {}, onExit() {}, countdownStepMs: 5,
   }));
   fireEvent.click(view.getByRole("button", { name: "Start speaking" }));
+  assert.ok(view.getByRole("dialog", { name: "Get ready" }));
+  assert.equal(view.getByRole("status").textContent, "3");
+  assert.equal(instances.length, 0);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+  assert.equal(view.queryByRole("dialog"), null);
   assert.ok(view.getByText("Preparing microphone…"));
   assert.equal(instances.length, 0);
   view.unmount();
@@ -227,6 +232,7 @@ test("session exposes each transcription engine and allows Gemini with the app k
     onExit() {},
     transcriptionProvider: "gemini-live",
     onTranscriptionProvider() {},
+    countdownStepMs: 5,
   }));
 
   const selector = view.getByRole("combobox", { name: "Transcription provider" });
@@ -234,6 +240,8 @@ test("session exposes each transcription engine and allows Gemini with the app k
     "browser", "whisper.cpp", "gemini-live", "groq-whisper",
   ]);
   fireEvent.click(view.getByRole("button", { name: "Start speaking" }));
+  assert.equal(requestedMic, false); // 3-2-1 countdown first
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
   assert.equal(requestedMic, true);
   assert.equal(view.queryByText("Add a Gemini API key in Settings before using live transcription."), null);
 });
@@ -257,4 +265,19 @@ test("theme switch toggles dark mode, persists the choice, and restores it", asy
   fireEvent.click(restored.getByRole("switch", { name: "Dark mode" }));
   assert.equal(document.documentElement.dataset.theme, "light");
   assert.equal(window.localStorage.getItem("vocabSpeak.theme"), "light");
+});
+
+test("cancelling the countdown never requests the microphone", async () => {
+  let requestedMic = false;
+  navigator.mediaDevices = { getUserMedia: async () => { requestedMic = true; throw new Error("no"); } };
+  const view = render(createElement(SessionScreen, {
+    topic: { title: "Test topic", prompt: "Speak", keywords: [] },
+    targetSeconds: 120, onFinish() {}, onExit() {}, countdownStepMs: 20,
+  }));
+  fireEvent.click(view.getByRole("button", { name: "Start speaking" }));
+  fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+  assert.equal(view.queryByRole("dialog"), null);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)); });
+  assert.equal(requestedMic, false);
+  assert.ok(view.getByRole("button", { name: "Start speaking" }));
 });

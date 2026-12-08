@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import TimerRing from "./TimerRing.jsx";
 import KeywordHelper, { REVEAL_BATCH } from "./KeywordHelper.jsx";
+import SpeechWaves from "./SpeechWaves.jsx";
 import WhisperModelStatus from "./WhisperModelStatus.jsx";
 import { useTranscription } from "../hooks/useTranscription.js";
 import { transcriptionErrorMessage, transcriptionProviders } from "../lib/transcription.js";
@@ -74,11 +75,14 @@ export default function SessionScreen({
   geminiApiKey,
   groqApiKey,
   onOpenSettings,
+  countdownStepMs = 1000,
 }) {
   const [elapsed, setElapsed] = useState(0);
   const [revealedCount, setRevealedCount] = useState(0);
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [countdown, setCountdown] = useState(null); // null | 3 | 2 | 1
+  const countdownTimerRef = useRef(null);
   const [finishing, setFinishing] = useState(false);
   const [micNotice, setMicNotice] = useState("");
   // Mic check: null | {phase: "quiet"|"speak"} | {done, floorDb, peakDb, voicedPct} | {done, error}
@@ -114,6 +118,7 @@ export default function SessionScreen({
     () => () => {
       sessionRunRef.current += 1;
       micCheckRunRef.current += 1;
+      clearTimeout(countdownTimerRef.current);
       micCheckAbortRef.current?.abort();
       speech.cancel();
       calibStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -149,6 +154,31 @@ export default function SessionScreen({
     } catch {
       if (runId === micCheckRunRef.current) setMicCheck({ done: true, error: true });
     }
+  };
+
+  const clearCountdown = () => {
+    clearTimeout(countdownTimerRef.current);
+    countdownTimerRef.current = null;
+    setCountdown(null);
+  };
+
+  // "Start speaking" runs a 3-2-1 countdown first, then begins the session.
+  const startCountdown = () => {
+    if (countdown !== null || starting || running || finishing || (micCheck && !micCheck.done)) return;
+    let n = 3;
+    setCountdown(n);
+    const tick = () => {
+      n -= 1;
+      if (n > 0) {
+        setCountdown(n);
+        countdownTimerRef.current = setTimeout(tick, countdownStepMs);
+      } else {
+        countdownTimerRef.current = null;
+        setCountdown(null);
+        beginSession();
+      }
+    };
+    countdownTimerRef.current = setTimeout(tick, countdownStepMs);
   };
 
   const beginSession = async () => {
@@ -280,6 +310,20 @@ export default function SessionScreen({
 
   return (
     <main className={`session-screen ${isActive ? "is-active" : ""}`}>
+      <SpeechWaves active={isActive || starting || countdown !== null} />
+      {countdown !== null && (
+        <div className="countdown-overlay" role="dialog" aria-modal="true" aria-label="Get ready">
+          <div className="countdown-stage">
+            <p className="countdown-label">Get ready</p>
+            <div className="countdown-dial">
+              <span className="countdown-ring" key={`ring-${countdown}`} aria-hidden="true" />
+              <span className="countdown-ring countdown-ring-late" key={`ring2-${countdown}`} aria-hidden="true" />
+              <span className="countdown-number" key={countdown} role="status" aria-live="assertive">{countdown}</span>
+            </div>
+            <button type="button" className="countdown-cancel" onClick={clearCountdown}>Cancel</button>
+          </div>
+        </div>
+      )}
       <div className="session-toolbar">
         <button onClick={onExit} className="back-link"><span aria-hidden="true">←</span> Back to prompts</button>
         <p className="session-step"><span /> SPEAKING SESSION <b>01</b></p>
@@ -404,8 +448,8 @@ export default function SessionScreen({
             {!isActive ? (
               <>
                 <p className="eyebrow">READY WHEN YOU ARE</p>
-                <button onClick={beginSession} className="btn-primary session-start" disabled={starting || !!(micCheck && !micCheck.done)}>
-                  {starting ? "Preparing microphone…" : <>Start speaking <span aria-hidden="true">→</span></>}
+                <button onClick={startCountdown} className="btn-primary session-start" disabled={starting || countdown !== null || !!(micCheck && !micCheck.done)}>
+                  {countdown !== null ? "Get ready…" : starting ? "Preparing microphone…" : <>Start speaking <span aria-hidden="true">→</span></>}
                 </button>
                 {transcriptionProvider === "browser" && !speech.supported && (
                   <p className="session-note">Browser speech is unavailable here. Choose Whisper.cpp or a configured provider.</p>
