@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import "./SnowField.css";
 
-// Sparse drifting snow specks for the prompt deck and results pages. One fixed,
-// click-through canvas sits behind the page content and is clipped to the stage
-// area, so the header never gets snow. Nothing in the animation loop touches
-// React state or the DOM.
+// Sparse falling snow for the prompt deck and results pages. One fixed,
+// click-through canvas sits over the stage and is clipped to that area, so the
+// header and footer stay clear. Nothing in the animation loop touches React
+// state or the DOM.
 
 const MAX_PARTICLES = 90;
 const AREA_PER_PARTICLE = 21000;
@@ -12,9 +12,9 @@ const AREA_PER_PARTICLE = 21000;
 function makeParticle(width, height, randomY = true) {
   return {
     x: Math.random() * width,
-    y: randomY ? Math.random() * height : height + 10 + Math.random() * 40,
+    y: randomY ? Math.random() * height : -12 - Math.random() * 40,
     r: 1 + Math.random() * 1.5, // 1px..2.5px radius
-    rise: 9 + Math.random() * 20, // px per second, upward
+    fall: 14 + Math.random() * 22, // px per second, downward
     sway: 6 + Math.random() * 16, // horizontal drift amplitude in px
     swaySpeed: 0.15 + Math.random() * 0.35,
     fade: 0.25 + Math.random() * 0.55, // fade cycles per second ÷ 2π-ish
@@ -45,6 +45,7 @@ export default function SnowField({ targetRef, isSpeaking = false }) {
     let height = 0;
     let clipTop = 0;
     let clipBottom = 0;
+    let capRects = [];
     let rectDirty = true;
     let particles = [];
     let raf = 0;
@@ -75,6 +76,9 @@ export default function SnowField({ targetRef, isSpeaking = false }) {
         const rect = target.getBoundingClientRect();
         clipTop = Math.max(0, rect.top);
         clipBottom = Math.min(height, rect.bottom);
+        capRects = [...target.querySelectorAll(
+          ".home-hero, .category-picker, .topic-card, .aside-card, .stats-head, .stat-block, .stats-panel > .card"
+        )].map((tile) => tile.getBoundingClientRect());
         rectDirty = false;
       }
       ctx.clearRect(0, 0, width, height);
@@ -89,13 +93,13 @@ export default function SnowField({ targetRef, isSpeaking = false }) {
       ctx.rect(0, clipTop, width, clipBottom - clipTop);
       ctx.clip();
       for (const p of particles) {
-        p.y -= p.rise * speed * dt;
-        if (p.y < -12) {
+        p.y += p.fall * speed * dt;
+        if (p.y > height + 12) {
           Object.assign(p, makeParticle(width, height, false));
         }
         const x = p.x + Math.sin(time * p.swaySpeed + p.phase) * p.sway;
         // Smooth sine fade so a speck never pops in or out.
-        const alpha = (0.15 + 0.7 * (0.5 + 0.5 * Math.sin(time * p.fade + p.phase))) * presence;
+        const alpha = (0.08 + 0.44 * (0.5 + 0.5 * Math.sin(time * p.fade + p.phase))) * presence;
         if (!dark) {
           // On the silver background, add a faint slate halo so white specks stay visible.
           ctx.fillStyle = `rgba(100, 116, 139, ${(alpha * 0.45).toFixed(3)})`;
@@ -107,6 +111,37 @@ export default function SnowField({ targetRef, isSpeaking = false }) {
         ctx.beginPath();
         ctx.arc(x, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
+      }
+      // Draw the snow ledge after the flakes so it rests on top of each tile's
+      // border, even when that tile clips its own contents with overflow:hidden.
+      for (const rect of capRects) {
+        if (rect.width < 48 || rect.top < clipTop - 12 || rect.top > clipBottom) continue;
+        const inset = Math.min(18, rect.width * 0.08);
+        const left = rect.left + inset;
+        const right = rect.right - inset;
+        const span = right - left;
+        if (span < 24) continue;
+
+        ctx.beginPath();
+        ctx.moveTo(left, rect.top + 1);
+        ctx.lineTo(left, rect.top - 3);
+        ctx.bezierCurveTo(left + span * 0.08, rect.top - 8, left + span * 0.15, rect.top + 1, left + span * 0.24, rect.top - 4);
+        ctx.bezierCurveTo(left + span * 0.32, rect.top - 9, left + span * 0.39, rect.top + 1, left + span * 0.5, rect.top - 3);
+        ctx.bezierCurveTo(left + span * 0.62, rect.top - 9, left + span * 0.69, rect.top + 1, left + span * 0.77, rect.top - 4);
+        ctx.bezierCurveTo(left + span * 0.86, rect.top - 9, left + span * 0.93, rect.top, right, rect.top - 3);
+        ctx.lineTo(right, rect.top + 2);
+        ctx.closePath();
+
+        const ledge = ctx.createLinearGradient(0, rect.top - 9, 0, rect.top + 2);
+        ledge.addColorStop(0, "rgba(255, 255, 255, 0.96)");
+        ledge.addColorStop(1, dark ? "rgba(226, 232, 240, 0.72)" : "rgba(226, 232, 240, 0.84)");
+        ctx.fillStyle = ledge;
+        ctx.shadowColor = dark ? "rgba(255, 255, 255, 0.38)" : "rgba(100, 116, 139, 0.2)";
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetY = 2;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
       }
       ctx.restore();
     };
@@ -135,6 +170,14 @@ export default function SnowField({ targetRef, isSpeaking = false }) {
     resize();
     const resizeObserver = new ResizeObserver(markDirty);
     resizeObserver.observe(target);
+    const mutationObserver = new MutationObserver(markDirty);
+    mutationObserver.observe(target, {
+      attributes: true,
+      attributeFilter: ["class"],
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
     const intersection = new IntersectionObserver((entries) => {
       visible = entries.some((entry) => entry.isIntersecting);
       if (visible) wake();
@@ -142,15 +185,20 @@ export default function SnowField({ targetRef, isSpeaking = false }) {
     intersection.observe(target);
     window.addEventListener("resize", resize);
     window.addEventListener("scroll", markDirty, { passive: true });
+    target.addEventListener("animationend", markDirty);
+    target.addEventListener("transitionend", markDirty);
     document.addEventListener("visibilitychange", onVisibility);
     wake();
 
     return () => {
       if (raf) cancelAnimationFrame(raf);
       resizeObserver.disconnect();
+      mutationObserver.disconnect();
       intersection.disconnect();
       window.removeEventListener("resize", resize);
       window.removeEventListener("scroll", markDirty);
+      target.removeEventListener("animationend", markDirty);
+      target.removeEventListener("transitionend", markDirty);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [targetRef]);
