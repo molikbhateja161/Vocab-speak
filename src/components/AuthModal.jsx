@@ -52,7 +52,7 @@ export default function AuthModal({ open, onClose, supabase, user }) {
   };
 
   return (
-    <Modal open={open} onClose={onClose} panelClassName="auth-modal">
+    <Modal open={open} onClose={onClose} panelClassName="auth-modal" title="Your account">
       <div className="auth-heading">
         <div>
           <p className="label-xs">your practice account</p>
@@ -81,11 +81,11 @@ export default function AuthModal({ open, onClose, supabase, user }) {
       ) : (
         <>
           <p className="modal-text">Create an account to keep your topics and transcripts synced.</p>
-          <div className="auth-tabs" role="tablist" aria-label="Account action">
-            <button className={mode === "signin" ? "is-active" : ""} onClick={() => { setMode("signin"); setError(""); setMessage(""); }}>
+          <div className="auth-tabs" role="group" aria-label="Account action">
+            <button aria-pressed={mode === "signin"} className={mode === "signin" ? "is-active" : ""} onClick={() => { setMode("signin"); setError(""); setMessage(""); }}>
               Sign in
             </button>
-            <button className={mode === "signup" ? "is-active" : ""} onClick={() => { setMode("signup"); setError(""); setMessage(""); }}>
+            <button aria-pressed={mode === "signup"} className={mode === "signup" ? "is-active" : ""} onClick={() => { setMode("signup"); setError(""); setMessage(""); }}>
               Create account
             </button>
           </div>

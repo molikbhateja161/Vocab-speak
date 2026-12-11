@@ -1,5 +1,6 @@
 import { formatDuration } from "../lib/analyzeSpeech.js";
 import TranscriptHeatmap from "./TranscriptHeatmap.jsx";
+import { transcriptionProviders } from "../lib/transcription.js";
 import "./StatsPanel.css";
 
 function StatBlock({ label, value, sub, delay }) {
@@ -40,11 +41,12 @@ function VolumeSpark({ spark, sparkPauses }) {
   );
 }
 
-export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, historySaveState, coachingState }) {
+export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, historySaveState, coachingState, onRetryCoaching }) {
   const hasTranscript = result.transcript?.trim().length > 0;
   const a = stats.audio;
   // Short voiced regions in the waveform that no transcript words landed on.
   const leftoverCount = stats.annotated?.leftoverCount ?? 0;
+  const providerLabel = transcriptionProviders.find((provider) => provider.id === result.transcriptionProvider)?.label;
 
   const blocks = [];
   if (hasTranscript) {
@@ -64,7 +66,7 @@ export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, 
       {
         label: "Pauses",
         value: a.pauseCount,
-        sub: a.pauseCount ? `longest ${a.longestPause}s · ${a.silencePct}% silence` : "smooth flow!",
+        sub: a.pauseCount ? `longest ${a.longestPause}s · ${a.silencePct}% pause time` : "no long pauses detected",
       },
       { label: "Volume", value: a.volumeLabel, sub: `${a.meanDb} dB average` },
       a.pitch
@@ -79,14 +81,25 @@ export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, 
 
   return (
     <div className="stats-panel">
-      <div className="stats-head">
-        <span className="stats-emoji">🎉</span>
-        <h2 className="stats-title">Nice work!</h2>
-        <p className="stats-sub">
-          You spoke about <span className="stats-topic">{topic.title}</span> for{" "}
-          {formatDuration(result.durationSeconds)}.
-        </p>
+      <div className="results-topline">
+        <p className="eyebrow">SESSION COMPLETE <span>·</span> A MOMENT TO REFLECT</p>
+        <span className="results-duration">{formatDuration(result.durationSeconds)} spoken</span>
       </div>
+      <div className="stats-head">
+        <div className="stats-head-copy">
+          <span className="stats-emoji" aria-hidden="true">01 / DONE</span>
+          <h2 className="stats-title">Well said.</h2>
+          <p className="stats-sub">
+            You spoke about <span className="stats-topic">{topic.title}</span>. The next thought is always easier.
+          </p>
+          {providerLabel && <p className="stats-provider">TRANSCRIBED WITH <b>{providerLabel}</b></p>}
+        </div>
+        <div className="results-stamp" aria-hidden="true"><span>V</span><small>KEEP<br />GOING</small></div>
+      </div>
+
+      {result.transcriptionError && (
+        <p className="session-error" role="status">{result.transcriptionError}</p>
+      )}
 
       {blocks.length > 0 ? (
         <div className="stats-grid">
@@ -97,8 +110,8 @@ export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, 
       ) : (
         <div className="card stats-empty">
           No transcript captured this time — that's fine, the timer still counted{" "}
-          {formatDuration(result.durationSeconds)} of practice. Try enabling microphone access or use
-          Chrome/Edge for live stats next time.
+          {formatDuration(result.durationSeconds)} of practice. Check the microphone or selected provider
+          and try again.
         </div>
       )}
 
@@ -142,7 +155,7 @@ export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, 
           {leftoverCount > 0 && (
             <p className="filler-maybe">
               plus {leftoverCount} short untranscribed sound{leftoverCount === 1 ? "" : "s"} in
-              the waveform — likely "um"/"uh" said next to a pause
+              the waveform — these may be fillers, missed words, or noise
             </p>
           )}
           {stats.possibleFillerTotal > 0 && (
@@ -219,8 +232,11 @@ export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, 
             )}
           </div>
           {coachingState?.status === "loading" && <p className="coach-note">Reading your transcript and preparing feedback…</p>}
-          {coachingState?.status === "signed-out" && <p className="coach-note">Sign in first to get private AI feedback for your session.</p>}
+          {coachingState?.status === "signed-out" && <p className="coach-note">AI feedback works for guests too; sign in to save this session to account history.</p>}
           {coachingState?.status === "error" && <p className="coach-note coach-error">{coachingState.message}</p>}
+          {coachingState?.status === "error" && (
+            <button onClick={onRetryCoaching} className="btn-ghost">Retry AI feedback</button>
+          )}
           {coachingState?.status === "ready" && (
             <ol className="coach-suggestions">
               {coachingState.evaluation.suggestions.map((suggestion, index) => <li key={index}>{suggestion}</li>)}
@@ -242,7 +258,7 @@ export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, 
         {historySaveState?.status === "saved" && "Saved to your account history."}
         {historySaveState?.status === "saving" && "Saving this session to your history…"}
         {historySaveState?.status === "error" && `This session could not be saved: ${historySaveState.message}`}
-        {historySaveState?.status === "signed-out" && "Sign in to keep this session in your practice history."}
+        {historySaveState?.status === "signed-out" && "This session was not saved. Sign in before your next practice to keep its history."}
       </p>
     </div>
   );

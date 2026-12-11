@@ -1,0 +1,22 @@
+/* Snowflakes and top-edge snow ledges are drawn on a click-through canvas. */
+.snow-field {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Keep the canvas clipped to the page stage, outside the header and footer. */
+.snow-stage {
+  position: relative;
+  z-index: 1;
+}
+
+.snow-stage .category-picker,
+.snow-stage .aside-card,
+.snow-stage .stats-head,
+.snow-stage .stat-block,
+.snow-stage .stats-panel > .card {
+  position: relative;
+}
+

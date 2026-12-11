@@ -5,13 +5,14 @@ export const FILLER_WORDS = [
   // transcripts (they're recovered from interims, see diffStrippedFillers),
   // but whenever one does survive in the text it's counted directly.
   "um", "uh", "umm", "uhh", "er", "err", "erm", "ah", "eh", "hmm", "mmm", "huh",
-  // Discourse padding that survives transcription.
-  "you know", "sort of", "kind of", "actually", "basically", "literally", "i mean", "so yeah",
 ];
 
 // Common legitimate words too ("I like coding", "the right answer") — these
 // are reported separately instead of inflating the filler count.
-const AMBIGUOUS_FILLERS = ["like", "right"];
+const AMBIGUOUS_FILLERS = [
+  "like", "right", "you know", "sort of", "kind of", "actually",
+  "basically", "literally", "i mean", "so yeah",
+];
 
 // The single-word disfluencies above — the tokens diffStrippedFillers looks
 // for when an interim's wording vanishes at finalization.
@@ -43,11 +44,8 @@ function countAll(clean, words) {
 // Words of `text` normalized for comparison: lowercased, punctuation
 // stripped. Exported for analyzeVocabulary.
 export function tokensOf(text) {
-  return (text ?? "")
-    .toLowerCase()
-    .replace(/[^a-z\s]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean);
+  return (text ?? "").toLowerCase().replace(/’/g, "'")
+    .match(/[a-z]+(?:'[a-z]+)*/g) ?? [];
 }
 
 // Disfluency counts for words that were present in an interim snapshot but
@@ -75,7 +73,7 @@ export function diffStrippedFillers(interimText, finalText) {
 
 export function analyzeSpeech(transcript, { durationSeconds, keywords = [], strippedFillers = {} }) {
   const clean = transcript.trim().toLowerCase();
-  const words = clean.length ? clean.split(/\s+/) : [];
+  const words = tokensOf(clean);
   const wordCount = words.length;
   const minutes = Math.max(durationSeconds / 60, 1 / 60);
   const wpm = Math.round(wordCount / minutes);

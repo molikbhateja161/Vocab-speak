@@ -12,3 +12,9 @@ public/models/
 .claude/
 *.log
 .DS_Store
+*.md
+*.docx
+*.pptx
+PROJECT_GUIDE.MD
+# Local project archives
+*.zip

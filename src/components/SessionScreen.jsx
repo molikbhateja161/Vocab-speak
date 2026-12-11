@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import TimerRing from "./TimerRing.jsx";
 import KeywordHelper, { REVEAL_BATCH } from "./KeywordHelper.jsx";
-import { useSpeechRecognition } from "../hooks/useSpeechRecognition.js";
+import SpeechWaves from "./SpeechWaves.jsx";
+import WhisperModelStatus from "./WhisperModelStatus.jsx";
+import { useTranscription } from "../hooks/useTranscription.js";
+import { transcriptionErrorMessage, transcriptionProviders } from "../lib/transcription.js";
 import { useAudioAnalysis, checkMic } from "../hooks/useAudioAnalysis.js";
 import "./SessionScreen.css";
 
@@ -21,53 +24,19 @@ function micVerdict({ floorDb, peakDb, voicedPct }) {
 
 // Human-readable copy for browser speech recognition errors.
 function friendlySpeechError(code) {
-  if (typeof code === "string" && code.startsWith("gemini-api:")) {
-    return `Gemini rejected the live session setup (${code.slice("gemini-api:".length)}).`;
-  }
-  if (typeof code === "string" && code.startsWith("websocket-close:")) {
-    return `Gemini closed the live connection (${code.slice("websocket-close:".length)}).`;
-  }
-  if (typeof code === "string" && /^(token-request-failed|token_request_failed):/.test(code)) {
-    return `Gemini could not issue a transcription token (${code.slice(code.indexOf(":") + 1)}).`;
-  }
-  if (typeof code === "string" && code.startsWith("token_request_invalid:")) {
-    return `Gemini rejected the token setup (${code.slice("token_request_invalid:".length)}).`;
-  }
   switch (code) {
-    case "sign-in-required":
-    case "sign_in_required":
-      return "Sign in to use Gemini transcription, then retry.";
-    case "local-api-not-running":
-      return "The local transcription API is not running. Restart npm run dev on port 5173, then retry.";
-    case "local_api_failed":
-      return "The local transcription API failed to start. Check the terminal running npm run dev.";
-    case "auth_not_configured":
-    case "supabase_unavailable":
-      return "Your account service could not be reached. Check the Supabase setup and retry.";
-    case "transcription_daily_limit":
-      return "You've reached today's live transcription limit. Try again tomorrow.";
-    case "transcription_quota_not_configured":
-      return "Live transcription limits are not set up yet. Run the latest Supabase schema, then retry.";
-    case "model_not_configured":
-      return "Gemini transcription is not configured yet. Add GEMINI_API_KEY to Vercel and redeploy.";
-    case "model_key_invalid":
-      return "Gemini rejected the API key. Check GEMINI_API_KEY in Vercel settings.";
-    case "model_rate_limited":
-      return "Gemini's token quota has been reached. Try again later or review the project quota.";
-    case "token_request_invalid":
-    case "token_request_failed":
-    case "model-unavailable":
-    case "connection-closed":
-    case "websocket-error":
-      return "Gemini transcription could not connect. Check your connection and retry.";
-    case "audio-unavailable":
-      return "Audio capture is unavailable. Check your microphone and browser permissions.";
-    case "audio-context-blocked":
-      return "Your browser blocked the live microphone stream. Tap retry, then allow audio when prompted.";
-    case "microphone-audio-not-flowing":
-      return "Gemini connected but no microphone audio reached it. Check the selected input device, then retry.";
-    case "gemini-setup-timeout":
-      return "Gemini did not complete the live connection. A browser extension, VPN, proxy, or network may be blocking secure WebSockets to Google.";
+    case "not-allowed":
+    case "service-not-allowed":
+      return "Browser transcription needs microphone permission. Allow it in your browser settings.";
+    case "audio-capture":
+      return "The browser could not capture your microphone. Check the selected input device.";
+    case "network":
+      return "The browser's speech service lost its connection. Your captured words are preserved.";
+    case "no-speech":
+    case "recognition-ended":
+      return "Browser transcription stopped. Retry to continue; your captured words are preserved.";
+    case "recognition-start-failed":
+      return "Browser transcription could not start. You can retry or continue with the timer.";
     default:
       return `Transcription error: ${code}.`;
   }
@@ -75,19 +44,47 @@ function friendlySpeechError(code) {
 
 function transcriptionStatus(state) {
   switch (state) {
-    case "requesting-token": return "connecting to Gemini…";
-    case "connecting": return "opening live transcription…";
-    case "ready-for-speech": return "Gemini is ready — start speaking.";
-    case "receiving-audio": return "Gemini is receiving your microphone audio.";
-    case "finishing": return "finishing your transcript…";
+    case "receiving-audio": return "Transcription is listening.";
+    case "transcribing": return "Transcribing your recording…";
     default: return "listening…";
   }
 }
 
-export default function SessionScreen({ topic, targetSeconds, onFinish, onExit }) {
+function providerHint(provider) {
+  switch (provider) {
+    case "whisper.cpp":
+      return "Whisper Base downloads and initializes in the background before you speak, then stays cached in this browser.";
+    case "gemini-live":
+      return "Live captions are sent to Gemini as you speak. The app's server key is used by default; add a personal key in Settings to override it.";
+    case "groq-whisper":
+      return "Audio is sent to Groq after you finish. The app's server key is used by default; add a personal key in Settings to override it.";
+    default:
+      return "Uses your browser’s speech service for live captions; that service may process audio outside this device.";
+  }
+}
+
+export default function SessionScreen({
+  topic,
+  targetSeconds,
+  onFinish,
+  onExit,
+  transcriptionProvider = "browser",
+  onTranscriptionProvider = () => {},
+  whisperModel,
+  onRetryWhisper,
+  geminiApiKey,
+  groqApiKey,
+  onOpenSettings,
+  countdownStepMs = 1000,
+}) {
   const [elapsed, setElapsed] = useState(0);
   const [revealedCount, setRevealedCount] = useState(0);
   const [running, setRunning] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [countdown, setCountdown] = useState(null); // null | 3 | 2 | 1
+  const countdownTimerRef = useRef(null);
+  const [finishing, setFinishing] = useState(false);
+  const [micNotice, setMicNotice] = useState("");
   // Mic check: null | {phase: "quiet"|"speak"} | {done, floorDb, peakDb, voicedPct} | {done, error}
   const [micCheck, setMicCheck] = useState(null);
   const [micLevel, setMicLevel] = useState(-60);
@@ -95,8 +92,12 @@ export default function SessionScreen({ topic, targetSeconds, onFinish, onExit }
   const startedAtRef = useRef(null);
   const calibStreamRef = useRef(null);
   const micFloorRef = useRef(null);
+  const micCheckRunRef = useRef(0);
+  const finishingRef = useRef(false);
+  const sessionRunRef = useRef(0);
+  const micCheckAbortRef = useRef(null);
 
-  const speech = useSpeechRecognition();
+  const speech = useTranscription();
   const audio = useAudioAnalysis();
   const t0Ref = useRef(0);
   const streamRef = useRef(null);
@@ -115,13 +116,23 @@ export default function SessionScreen({ topic, targetSeconds, onFinish, onExit }
   // If the user exits mid-session, stop any mic-check stream left open.
   useEffect(
     () => () => {
+      sessionRunRef.current += 1;
+      micCheckRunRef.current += 1;
+      clearTimeout(countdownTimerRef.current);
+      micCheckAbortRef.current?.abort();
+      speech.cancel();
       calibStreamRef.current?.getTracks().forEach((t) => t.stop());
+      calibStreamRef.current = null;
     },
     []
   );
 
   const runMicCheck = async () => {
-    if (micCheck && !micCheck.done) return; // already running
+    if (starting || running || finishing || (micCheck && !micCheck.done)) return;
+    const runId = ++micCheckRunRef.current;
+    micCheckAbortRef.current?.abort();
+    const controller = new AbortController();
+    micCheckAbortRef.current = controller;
     // A re-check replaces the old stream.
     calibStreamRef.current?.getTracks().forEach((t) => t.stop());
     calibStreamRef.current = null;
@@ -130,56 +141,129 @@ export default function SessionScreen({ topic, targetSeconds, onFinish, onExit }
       setMicCheck({ phase: "quiet" });
       const res = await checkMic(
         (db) => setMicLevel(db),
-        (phase) => setMicCheck({ phase })
+        (phase) => setMicCheck({ phase }),
+        controller.signal
       );
+      if (runId !== micCheckRunRef.current) {
+        res.stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       calibStreamRef.current = res.stream;
       micFloorRef.current = res.floorDb;
       setMicCheck({ done: true, ...res });
     } catch {
-      setMicCheck({ done: true, error: true });
+      if (runId === micCheckRunRef.current) setMicCheck({ done: true, error: true });
     }
   };
 
-  const beginSession = async () => {
-    setRunning(true);
-    // One shared clock for speech segments and audio samples — the waveform
-    // alignment on the results screen depends on both using the same t0.
-    const t0 = performance.now();
+  const clearCountdown = () => {
+    clearTimeout(countdownTimerRef.current);
+    countdownTimerRef.current = null;
+    setCountdown(null);
+  };
 
-    // Acquire the mic FIRST: a single getUserMedia prompt settles the
-    // permission, then the transcription engine starts cleanly. (Starting both
-    // at once races the two requests and recognition can fail with
-    // "not-allowed"/"audio-capture" while the prompt is still open.)
-    // If the mic check already opened a stream, reuse it — no prompt at all.
-    const stream = await audio.start(t0, { stream: calibStreamRef.current ?? undefined });
-    calibStreamRef.current = null; // the hook owns it now (stopped at stop())
-    t0Ref.current = t0;
-    streamRef.current = stream; // kept for the error-retry path
-    if (speech.supported && stream) speech.start(t0, stream);
+  // "Start speaking" runs a 3-2-1 countdown first, then begins the session.
+  const startCountdown = () => {
+    if (countdown !== null || starting || running || finishing || (micCheck && !micCheck.done)) return;
+    let n = 3;
+    setCountdown(n);
+    const tick = () => {
+      n -= 1;
+      if (n > 0) {
+        setCountdown(n);
+        countdownTimerRef.current = setTimeout(tick, countdownStepMs);
+      } else {
+        countdownTimerRef.current = null;
+        setCountdown(null);
+        beginSession();
+      }
+    };
+    countdownTimerRef.current = setTimeout(tick, countdownStepMs);
+  };
+
+  const beginSession = async () => {
+    if (starting || running || finishing || (micCheck && !micCheck.done)) return;
+    setStarting(true);
+    setMicNotice("");
+    finishingRef.current = false;
+    const runId = ++sessionRunRef.current;
+    try {
+      // Wait for permission before starting the practice clock. If capture is
+      // unavailable, the timer and browser recognition can still be attempted.
+      const capture = await audio.start(undefined, {
+        stream: calibStreamRef.current ?? undefined,
+      });
+      if (runId !== sessionRunRef.current) {
+        capture?.stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      calibStreamRef.current = null;
+      const stream = capture?.stream ?? null;
+      const t0 = capture?.startTime ?? performance.now();
+      t0Ref.current = t0;
+      streamRef.current = stream;
+      await speech.start(transcriptionProvider, {
+        stream,
+        startTime: t0,
+        geminiApiKey,
+      });
+      if (runId !== sessionRunRef.current) {
+        speech.cancel();
+        audio.stop();
+        return;
+      }
+      startedAtRef.current = Date.now();
+      setElapsed(0);
+      if (!stream) {
+        setMicNotice("Microphone audio analysis is unavailable. The timer and browser transcription may still work.");
+      }
+      setRunning(true);
+    } catch (error) {
+      audio.stop();
+      streamRef.current = null;
+      if (runId !== sessionRunRef.current) return;
+      setMicNotice(transcriptionErrorMessage(error));
+    } finally {
+      if (runId === sessionRunRef.current) setStarting(false);
+    }
   };
 
   const endSession = async () => {
+    if (finishingRef.current || !running) return;
+    finishingRef.current = true;
+    setFinishing(true);
     setRunning(false);
     clearInterval(intervalRef.current);
-    if (speech.supported) await speech.stop();
+    const durationSeconds = startedAtRef.current
+      ? Math.max(elapsed, (Date.now() - startedAtRef.current) / 1000)
+      : elapsed;
+    const runId = sessionRunRef.current;
+    speech.finishInput();
+    const audioSamples = audio.stop();
+    const finalSpeech = await speech.stop({ groqApiKey });
+    if (runId !== sessionRunRef.current) return;
     streamRef.current = null;
 
     // Timestamped final segments for waveform alignment. If the user finishes
     // mid-thought, the trailing interim text isn't in any segment yet — append
     // it so the annotated transcript covers everything that was said.
-    const speechSegments = speech.supported ? speech.getSegments().slice() : [];
+    const speechSegments = finalSpeech.segments.slice();
     const joined = speechSegments.map((s) => s.text).join(" ").trim();
-    const full = speech.supported ? speech.getFullTranscript() : speech.fullTranscript;
+    const full = finalSpeech.transcript;
     const leftover = full.length > joined.length ? full.slice(joined.length).trim() : "";
-    if (leftover) speechSegments.push({ text: leftover, endedAt: elapsed });
+    if (leftover) speechSegments.push({ text: leftover, endedAt: durationSeconds });
 
     onFinish({
         transcript: full,
-        durationSeconds: elapsed,
+        durationSeconds,
         keywordsRevealed: revealedCount,
-        audioSamples: audio.stop(),
+        audioSamples,
         speechSegments,
-        strippedFillers: speech.supported ? { ...speech.getStrippedFillers() } : {},
+        strippedFillers: finalSpeech.strippedFillers,
+        transcriptionProvider,
+        transcriptionError: finalSpeech.error
+          ? transcriptionErrorMessage({ message: finalSpeech.error })
+          : "",
         // Measured noise floor from the mic check (null = adaptive fallback).
         micFloorDb: micFloorRef.current,
       });
@@ -187,109 +271,204 @@ export default function SessionScreen({ topic, targetSeconds, onFinish, onExit }
 
   const revealKeywords = () => setRevealedCount((c) => Math.min(c + REVEAL_BATCH, topic.keywords.length));
 
-  return (
-    <div className="session-screen">
-      <div className="session-head">
-        <p className="label-xs">your topic</p>
-        <h2 className="session-title">{topic.title}</h2>
-        <p className="session-prompt">{topic.prompt}</p>
+  const currentProvider = transcriptionProviders.find((provider) => provider.id === transcriptionProvider);
+  const isActive = running || finishing;
+  const micCheckContent = audio.supported && (
+    <section className="mic-check-card">
+      <div className="mic-check-card-heading">
+        <span className="mic-check-symbol" aria-hidden="true">⌁</span>
+        <div>
+          <p className="eyebrow">A QUICK CHECK</p>
+          <h3>Is your mic ready?</h3>
+        </div>
       </div>
-
-      <TimerRing elapsedSeconds={elapsed} targetSeconds={targetSeconds} listening={running} />
-
-      {!running ? (
-        <>
-          <button onClick={beginSession} className="btn-primary session-start">
-            {speech.supported ? "🎙️ Start talking" : "▶ Start timer"}
-          </button>
-
-          {audio.supported && (
-            <div className="mic-check">
-              {!micCheck && (
-                <button onClick={runMicCheck} className="btn-ghost mic-check-btn">
-                  check mic first
-                </button>
-              )}
-              {micCheck && !micCheck.done && (
-                <>
-                  <div className="mic-meter-track">
-                    <div
-                      className="mic-meter-fill"
-                      style={{
-                        width: `${Math.max(0, Math.min(100, ((micLevel + 60) / 55) * 100))}%`,
-                      }}
-                    />
-                  </div>
-                  <p className="mic-check-note">
-                    {micCheck.phase === "quiet"
-                      ? "stay quiet… measuring room noise"
-                      : "now say something"}
-                  </p>
-                </>
-              )}
-              {micCheck?.done && !micCheck.error && (
-                <>
-                  <p className="mic-check-note">{micVerdict(micCheck)}</p>
-                  <p className="mic-check-note">Level readings depend on your microphone and distance; this check is a rough calibration.</p>
-                  <button onClick={runMicCheck} className="btn-ghost mic-check-btn">
-                    re-check
-                  </button>
-                </>
-              )}
-              {micCheck?.error && (
-                <p className="mic-check-note">
-                  Mic blocked — allow access via the address-bar icon, or just start and the
-                  browser will ask.
-                </p>
-              )}
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="session-running">
-          {speech.supported && (
-            <div className="transcript-live">
-              <span className="transcript-final">{speech.finalTranscript}</span>
-              <span className="transcript-interim">{speech.interimTranscript}</span>
-              {!speech.error && !speech.finalTranscript && !speech.interimTranscript && (
-                <span className="transcript-waiting">{transcriptionStatus(speech.connectionState)}</span>
-              )}
-              <span className="engine-badge">Browser speech recognition</span>
-            </div>
-          )}
-
-          {speech.error && (
-            <p className="session-error">
-              {friendlySpeechError(speech.error)}{" "}
-              <button
-                className="session-error-retry"
-                onClick={() => {
-                  speech.prepare();
-                  speech.start(t0Ref.current, streamRef.current);
-                }}
-              >
-                retry
-              </button>
-            </p>
-          )}
-
-          <KeywordHelper keywords={topic.keywords} revealedCount={revealedCount} onReveal={revealKeywords} />
-
-          <button onClick={endSession} className="btn-ghost session-finish">
-            ■ Finish & see stats
-          </button>
+      {!micCheck && (
+        <button onClick={runMicCheck} className="mic-check-action">Check microphone <span aria-hidden="true">→</span></button>
+      )}
+      {micCheck && !micCheck.done && (
+        <div className="mic-check-progress">
+          <div className="mic-meter-track">
+            <div className="mic-meter-fill" style={{ width: `${Math.max(0, Math.min(100, ((micLevel + 60) / 55) * 100))}%` }} />
+          </div>
+          <p>{micCheck.phase === "quiet" ? "Listening to the room…" : "Say a few words…"} </p>
         </div>
       )}
-
-      {!speech.supported && (
-        <p className="session-note">
-          This browser does not support speech recognition. The timer and keyword prompts still work here.
-        </p>
+      {micCheck?.done && !micCheck.error && (
+        <div className="mic-check-result">
+          <p>{micVerdict(micCheck)}</p>
+          <button onClick={runMicCheck}>Check again</button>
+        </div>
       )}
+      {micCheck?.error && (
+        <div className="mic-check-result">
+          <p>Microphone access is blocked. Allow it in your browser, or start and approve the prompt.</p>
+          <button onClick={runMicCheck}>Try again</button>
+        </div>
+      )}
+    </section>
+  );
 
-      <button onClick={onExit} className="session-exit">
-        exit session
-      </button>
-    </div>
+  return (
+    <main className={`session-screen ${isActive ? "is-active" : ""}`}>
+      <SpeechWaves active={isActive || starting || countdown !== null} />
+      {countdown !== null && (
+        <div className="countdown-overlay" role="dialog" aria-modal="true" aria-label="Get ready">
+          <div className="countdown-stage">
+            <p className="countdown-label">Get ready</p>
+            <div className="countdown-dial">
+              <span className="countdown-ring" key={`ring-${countdown}`} aria-hidden="true" />
+              <span className="countdown-ring countdown-ring-late" key={`ring2-${countdown}`} aria-hidden="true" />
+              <span className="countdown-number" key={countdown} role="status" aria-live="assertive">{countdown}</span>
+            </div>
+            <button type="button" className="countdown-cancel" onClick={clearCountdown}>Cancel</button>
+          </div>
+        </div>
+      )}
+      <div className="session-toolbar">
+        <button onClick={onExit} className="back-link"><span aria-hidden="true">←</span> Back to prompts</button>
+        <p className="session-step"><span /> SPEAKING SESSION <b>01</b></p>
+      </div>
+
+      <div className="session-layout">
+        <section className="session-main">
+          <div className="session-head">
+            <p className="eyebrow">TODAY’S PROMPT</p>
+            <h1 className="session-title">{topic.title}</h1>
+            <p className="session-prompt">{topic.prompt}</p>
+          </div>
+
+          <div className="session-brief">
+            <span className="brief-mark" aria-hidden="true">“</span>
+            <div>
+              <p className="eyebrow">A THOUGHT TO START WITH</p>
+              <p>Take a position. Use the hint words as a starting point. Pauses are part of thinking.</p>
+            </div>
+          </div>
+
+          {!isActive ? (
+            <section className="transcription-choice">
+              <div className="transcription-choice-heading">
+                <div>
+                  <p className="eyebrow">CAPTIONS & TRANSCRIPTION</p>
+                  <h2>Choose your listening mode</h2>
+                </div>
+                <span className="provider-number">04</span>
+              </div>
+              <label className="sr-only" htmlFor="transcription-provider">Transcription provider</label>
+              <select
+                id="transcription-provider"
+                className="input transcription-select"
+                value={transcriptionProvider}
+                onChange={(event) => onTranscriptionProvider(event.target.value)}
+                disabled={starting}
+              >
+                {transcriptionProviders.map((provider) => (
+                  <option key={provider.id} value={provider.id}>{provider.label}</option>
+                ))}
+              </select>
+              <p className="transcription-hint">{providerHint(transcriptionProvider)}</p>
+              {transcriptionProvider === "whisper.cpp" && (
+                <WhisperModelStatus status={whisperModel} onRetry={onRetryWhisper} />
+              )}
+            </section>
+          ) : (
+            <section className="transcript-live" aria-live="polite" aria-label="Live transcript">
+              <div className="transcript-live-heading">
+                <span className={`transcript-pulse ${speech.error ? "has-error" : ""}`} />
+                <span>{speech.error ? "TRANSCRIPTION PAUSED" : speech.transcribing ? "TRANSCRIBING" : "LIVE TRANSCRIPT"}</span>
+                <span className="engine-badge">{currentProvider?.label}</span>
+              </div>
+              <p className="transcript-copy">
+                {speech.finalTranscript && <span className="transcript-final">{speech.finalTranscript} </span>}
+                {speech.interimTranscript && <span className="transcript-interim">{speech.interimTranscript}</span>}
+                {!speech.error && !speech.finalTranscript && !speech.interimTranscript && (
+                  <span className="transcript-waiting">{speech.status || transcriptionStatus(speech.connectionState)}</span>
+                )}
+                {speech.error && <span className="transcript-waiting">Your audio and session timer are safe. You can still finish the session.</span>}
+              </p>
+              {speech.status && speech.transcribing && (
+                <div className="transcript-progress" role="status">
+                  <span className="transcript-progress-bar" />
+                  {speech.status}
+                </div>
+              )}
+            </section>
+          )}
+
+          {speech.error && isActive && (
+            <div className="session-error-card" role="status">
+              <p>{transcriptionProvider === "browser"
+                ? friendlySpeechError(speech.error)
+                : transcriptionErrorMessage({ message: speech.error })}</p>
+              {transcriptionProvider === "browser" ? (
+                <button className="session-error-retry" onClick={() => {
+                  speech.prepare();
+                  speech.start(transcriptionProvider, { stream: streamRef.current, startTime: t0Ref.current, preserve: true });
+                }}>Retry browser transcription</button>
+              ) : (
+                <button className="session-error-retry" onClick={onOpenSettings}>Review provider settings</button>
+              )}
+            </div>
+          )}
+
+          <div className="session-keywords">
+            <div className="session-keywords-heading">
+              <div>
+                <p className="eyebrow">IN CASE YOU GET STUCK</p>
+                <h2>Keep a few words nearby</h2>
+              </div>
+              <span>OPTIONAL</span>
+            </div>
+            <KeywordHelper keywords={topic.keywords} revealedCount={revealedCount} onReveal={revealKeywords} />
+          </div>
+
+          {micNotice && (
+            <div className="session-provider-warning" role="status">
+              <p>{micNotice}</p>
+              {onOpenSettings && <button className="session-error-retry" onClick={onOpenSettings}>Open settings</button>}
+            </div>
+          )}
+        </section>
+
+        <aside className="session-sidebar">
+          <section className="session-clock-card">
+            <div className="session-clock-heading">
+              <p className="eyebrow">{isActive ? "YOUR TIME" : "YOUR SESSION"}</p>
+              <span className={`clock-state ${running ? "clock-state-live" : ""}`}>
+                <i /> {running ? "IN PROGRESS" : finishing ? "WRAPPING UP" : `${Math.round(targetSeconds / 60)} MIN`}
+              </span>
+            </div>
+            <TimerRing elapsedSeconds={elapsed} targetSeconds={targetSeconds} listening={running} />
+            <p className="clock-caption">{running ? "Stay with the thought. You have time." : "A short practice. Your own pace."}</p>
+          </section>
+
+          {!isActive && micCheckContent}
+
+          <section className="session-control-card">
+            {!isActive ? (
+              <>
+                <p className="eyebrow">READY WHEN YOU ARE</p>
+                <button onClick={startCountdown} className="btn-primary session-start" disabled={starting || countdown !== null || !!(micCheck && !micCheck.done)}>
+                  {countdown !== null ? "Get ready…" : starting ? "Preparing microphone…" : <>Start speaking <span aria-hidden="true">→</span></>}
+                </button>
+                {transcriptionProvider === "browser" && !speech.supported && (
+                  <p className="session-note">Browser speech is unavailable here. Choose Whisper.cpp or a configured provider.</p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="eyebrow">{finishing ? "ONE MOMENT" : "WHEN YOU’RE READY"}</p>
+                <button onClick={endSession} className="btn-primary session-finish" disabled={finishing}>
+                  {finishing
+                    ? speech.transcribing ? speech.status || "Transcribing…" : "Finishing transcript…"
+                    : <>Finish session <span aria-hidden="true">→</span></>}
+                </button>
+              </>
+            )}
+            <p className="session-privacy">Your voice metrics stay on this device. {providerHint(transcriptionProvider)}</p>
+          </section>
+        </aside>
+      </div>
+    </main>
   );
 }

@@ -17,61 +17,90 @@ import { detectPitch } from "../lib/pitch.js";
 const CHECK_QUIET_S = 2;
 const CHECK_SPEAK_S = 2;
 
-export async function checkMic(onLevel = () => {}, onPhase = () => {}) {
+export async function checkMic(onLevel = () => {}, onPhase = () => {}, signal) {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
   });
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  const ctx = new Ctx();
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 2048;
-  ctx.createMediaStreamSource(stream).connect(analyser);
-  const buf = new Float32Array(analyser.fftSize);
-
-  const readLevel = () => {
-    analyser.getFloatTimeDomainData(buf);
-    let sum = 0;
-    for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-    return 20 * Math.log10(Math.max(Math.sqrt(sum / buf.length), 1e-6));
+  let ctx;
+  let keepStream = false;
+  let released = false;
+  const abortError = () => new DOMException("Mic check cancelled", "AbortError");
+  const releaseStream = () => {
+    if (released) return;
+    released = true;
+    stream.getTracks().forEach((track) => track.stop());
   };
+  try {
+    if (signal?.aborted) throw abortError();
+    signal?.addEventListener("abort", releaseStream, { once: true });
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    ctx = new Ctx();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
 
-  const runPhase = (phaseName, seconds, bucket) => {
-    onPhase(phaseName);
-    const end = performance.now() + seconds * 1000;
-    let lastPush = 0;
-    return new Promise((resolve) => {
-      const tick = () => {
-        if (performance.now() >= end) return resolve();
-        const rmsDb = readLevel();
-        bucket.push(rmsDb);
-        const now = performance.now();
-        if (now - lastPush > 66) {
-          onLevel(rmsDb);
-          lastPush = now;
-        }
-        requestAnimationFrame(tick);
-      };
-      tick();
-    });
-  };
+    const readLevel = () => {
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      return 20 * Math.log10(Math.max(Math.sqrt(sum / buf.length), 1e-6));
+    };
 
-  const quiet = [];
-  const speak = [];
-  await runPhase("quiet", CHECK_QUIET_S, quiet);
-  await runPhase("speak", CHECK_SPEAK_S, speak);
-  ctx.close().catch(() => {});
-  // NOTE: stream deliberately NOT stopped — the session reuses it.
+    const runPhase = (phaseName, seconds, bucket) => {
+      onPhase(phaseName);
+      const end = performance.now() + seconds * 1000;
+      let lastPush = 0;
+      return new Promise((resolve, reject) => {
+        let frame;
+        const aborted = () => {
+          cancelAnimationFrame(frame);
+          signal?.removeEventListener("abort", aborted);
+          reject(abortError());
+        };
+        signal?.addEventListener("abort", aborted, { once: true });
+        const tick = () => {
+          if (signal?.aborted) return aborted();
+          if (performance.now() >= end) {
+            signal?.removeEventListener("abort", aborted);
+            return resolve();
+          }
+          const rmsDb = readLevel();
+          bucket.push(rmsDb);
+          const now = performance.now();
+          if (now - lastPush > 66) {
+            onLevel(rmsDb);
+            lastPush = now;
+          }
+          frame = requestAnimationFrame(tick);
+        };
+        tick();
+      });
+    };
 
-  const sortedQ = [...quiet].sort((a, b) => a - b);
-  const floorDb = sortedQ.length ? sortedQ[Math.floor(sortedQ.length * 0.5)] : -60;
-  const peakDb = Math.max(...speak, ...quiet, -120);
-  const voicedPct = speak.filter((l) => l >= floorDb + 10).length / Math.max(speak.length, 1);
-  return {
-    stream,
-    floorDb: +floorDb.toFixed(1),
-    peakDb: +peakDb.toFixed(1),
-    voicedPct: +voicedPct.toFixed(2),
-  };
+    const quiet = [];
+    const speak = [];
+    await runPhase("quiet", CHECK_QUIET_S, quiet);
+    await runPhase("speak", CHECK_SPEAK_S, speak);
+
+    const sortedQ = [...quiet].sort((a, b) => a - b);
+    const floorDb = sortedQ.length ? sortedQ[Math.floor(sortedQ.length * 0.5)] : -60;
+    const peakDb = Math.max(...speak, ...quiet, -120);
+    const voicedPct = speak.filter((l) => l >= floorDb + 10).length / Math.max(speak.length, 1);
+    keepStream = true;
+    return {
+      stream,
+      floorDb: +floorDb.toFixed(1),
+      peakDb: +peakDb.toFixed(1),
+      voicedPct: +voicedPct.toFixed(2),
+    };
+  } finally {
+    signal?.removeEventListener("abort", releaseStream);
+    if (ctx) await ctx.close().catch(() => {});
+    // A successful mic check intentionally leaves the stream open so the
+    // session can reuse the permission grant. Every failed path releases it.
+    if (!keepStream) releaseStream();
+  }
 }
 
 export function useAudioAnalysis() {
@@ -84,8 +113,10 @@ export function useAudioAnalysis() {
   const ctxRef = useRef(null);
   const rafRef = useRef(null);
   const samplesRef = useRef([]);
+  const generationRef = useRef(0);
 
   const teardown = useCallback(() => {
+    generationRef.current += 1;
     cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -103,12 +134,19 @@ export function useAudioAnalysis() {
   // second getUserMedia prompt entirely.
   const start = useCallback(async (startTime, opts = {}) => {
     if (!supported) return null;
+    teardown();
+    const generation = ++generationRef.current;
+    setPermissionDenied(false);
     try {
       const stream =
         opts.stream ??
         (await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
         }));
+      if (generation !== generationRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return null;
+      }
       streamRef.current = stream;
 
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -123,6 +161,7 @@ export function useAudioAnalysis() {
       samplesRef.current = [];
       const t0 = startTime ?? performance.now();
       const tick = () => {
+        if (generation !== generationRef.current) return;
         analyser.getFloatTimeDomainData(buf);
         let sum = 0;
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
@@ -134,8 +173,9 @@ export function useAudioAnalysis() {
         rafRef.current = requestAnimationFrame(tick);
       };
       tick();
-      return stream;
+      return { stream, startTime: t0 };
     } catch (err) {
+      if (generation !== generationRef.current) return null;
       if (err?.name === "NotAllowedError" || err?.name === "SecurityError") {
         setPermissionDenied(true);
       }

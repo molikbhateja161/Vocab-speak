@@ -1,0 +1,176 @@
+/* Silver light theme: cool slate text on a silver canvas, white cards with a
+   hairline border, and tiles that blend two or three soft colours.
+   Applies to the light theme only; the dark theme lives in theme.css. */
+html:not([data-theme="dark"]) {
+  --silver-bg: #fafafc;
+  --silver-surface: #ffffff;
+  --silver-border: #e2e8f0;
+  --silver-text: #0f172a;
+  --silver-muted: #475569;
+  --chalk: #0f172a;
+  --chalkdim: #475569;
+  --line-soft: rgba(15, 23, 42, 0.1);
+  --stage-900: #f1f5f9;
+  --stage-950: #0f172a;
+  --mint: #3b4a6b;
+  --shadow-glow: 0 20px 55px rgba(15, 23, 42, 0.08);
+  background: #f1f5f9;
+}
+
+html:not([data-theme="dark"]) body {
+  color: var(--silver-text);
+  background-color: #f1f5f9;
+  background-image:
+    radial-gradient(60rem 34rem at 6% -6%, rgba(129, 140, 248, 0.16), transparent 62%),
+    radial-gradient(52rem 32rem at 100% 4%, rgba(244, 114, 182, 0.12), transparent 60%),
+    radial-gradient(60rem 38rem at 50% 108%, rgba(45, 212, 191, 0.14), transparent 62%),
+    linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  background-attachment: fixed;
+}
+
+/* Header and navigation */
+html:not([data-theme="dark"]) .site-header {
+  background: rgba(255, 255, 255, 0.78);
+  border-bottom: 1px solid var(--silver-border);
+}
+html:not([data-theme="dark"]) .header-nav,
+html:not([data-theme="dark"]) .header-account-btn,
+html:not([data-theme="dark"]) .btn-ghost,
+html:not([data-theme="dark"]) .pill {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: var(--silver-border);
+}
+html:not([data-theme="dark"]) .header-link:hover,
+html:not([data-theme="dark"]) .auth-tabs {
+  background: #eef2f7;
+}
+html:not([data-theme="dark"]) .logo-mark {
+  background: linear-gradient(135deg, #0f172a 0%, #312e81 100%);
+}
+html:not([data-theme="dark"]) .logo-sub,
+html:not([data-theme="dark"]) .eyebrow,
+html:not([data-theme="dark"]) .label-xs,
+html:not([data-theme="dark"]) .back-link,
+html:not([data-theme="dark"]) .session-step {
+  color: var(--silver-muted);
+}
+html:not([data-theme="dark"]) .session-step b {
+  color: var(--silver-text);
+}
+
+/* Plain surfaces: white with a 1px slate border */
+html:not([data-theme="dark"]) .card,
+html:not([data-theme="dark"]) .input,
+html:not([data-theme="dark"]) .stat-block,
+html:not([data-theme="dark"]) .stats-empty,
+html:not([data-theme="dark"]) .modal-panel,
+html:not([data-theme="dark"]) .history-item,
+html:not([data-theme="dark"]) .custom-item,
+html:not([data-theme="dark"]) .transcription-select {
+  background: var(--silver-surface);
+  border: 1px solid var(--silver-border);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+html:not([data-theme="dark"]) .input,
+html:not([data-theme="dark"]) .transcription-select {
+  box-shadow: none;
+}
+html:not([data-theme="dark"]) .chip,
+html:not([data-theme="dark"]) .keyword-chip,
+html:not([data-theme="dark"]) .filler-chips .chip {
+  color: #3730a3;
+  background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%);
+  border-color: #dfe3f7;
+}
+html:not([data-theme="dark"]) .keyword-reveal {
+  background: linear-gradient(135deg, #eef2ff, #fdf2f8);
+  border-color: #e4e2f5;
+}
+html:not([data-theme="dark"]) .keyword-reveal:hover {
+  background: linear-gradient(135deg, #e0e7ff, #fce7f3);
+}
+
+/* Blended tiles: two or three soft colours merging */
+html:not([data-theme="dark"]) .topic-card {
+  border: 1px solid var(--silver-border);
+  background:
+    radial-gradient(28rem 16rem at 100% 0%, rgba(167, 139, 250, 0.2), transparent 70%),
+    radial-gradient(24rem 14rem at 0% 100%, rgba(56, 189, 248, 0.16), transparent 70%),
+    #ffffff;
+}
+html:not([data-theme="dark"]) .category-picker {
+  border: 1px solid var(--silver-border);
+  background: linear-gradient(120deg, rgba(255, 255, 255, 0.92) 0%, rgba(238, 242, 255, 0.92) 55%, rgba(253, 242, 248, 0.92) 100%);
+}
+html:not([data-theme="dark"]) .aside-card {
+  border: 1px solid var(--silver-border);
+  background: linear-gradient(145deg, #ffffff 0%, #f0f9ff 55%, #f5f3ff 100%);
+}
+html:not([data-theme="dark"]) .rhythm-card {
+  background: linear-gradient(145deg, #e0f2fe 0%, #ede9fe 55%, #fce7f3 100%);
+}
+html:not([data-theme="dark"]) .home-hero {
+  border: 1px solid var(--silver-border);
+  background:
+    radial-gradient(circle at 92% 20%, rgba(244, 114, 182, 0.22), transparent 16rem),
+    radial-gradient(circle at 8% 90%, rgba(45, 212, 191, 0.2), transparent 16rem),
+    linear-gradient(120deg, #eef2ff 0%, #f8fafc 52%, #e0f2fe 100%);
+}
+html:not([data-theme="dark"]) .stats-head {
+  border: 1px solid var(--silver-border);
+  background:
+    radial-gradient(circle at 94% 0%, rgba(251, 191, 36, 0.2), transparent 14rem),
+    linear-gradient(135deg, #e0e7ff 0%, #f1f5f9 55%, #cffafe 100%);
+}
+
+/* Speaking page tiles */
+html:not([data-theme="dark"]) .session-brief {
+  border: 1px solid #ece4f5;
+  background: linear-gradient(120deg, #fef3c7 0%, #fce7f3 52%, #e0e7ff 100%);
+}
+html:not([data-theme="dark"]) .transcription-choice {
+  border: 1px solid var(--silver-border);
+  background: linear-gradient(135deg, #ffffff 0%, #ecfeff 50%, #eef2ff 100%);
+}
+html:not([data-theme="dark"]) .session-control-card {
+  border: 1px solid var(--silver-border);
+  background: linear-gradient(150deg, #ffffff 0%, #f0fdfa 48%, #eef2ff 100%);
+}
+html:not([data-theme="dark"]) .session-clock-card {
+  background:
+    radial-gradient(circle at 100% 0%, rgba(56, 189, 248, 0.32), transparent 14rem),
+    radial-gradient(circle at 0% 100%, rgba(236, 72, 153, 0.26), transparent 14rem),
+    linear-gradient(145deg, #0f172a 0%, #1e1b4b 100%);
+  box-shadow: 0 16px 36px rgba(30, 27, 75, 0.22);
+}
+html:not([data-theme="dark"]) .transcript-live {
+  background:
+    radial-gradient(circle at 100% 0%, rgba(45, 212, 191, 0.22), transparent 18rem),
+    radial-gradient(circle at 0% 100%, rgba(129, 140, 248, 0.26), transparent 18rem),
+    linear-gradient(145deg, #0f172a 0%, #1e293b 100%);
+}
+html:not([data-theme="dark"]) .coach-panel {
+  background: linear-gradient(145deg, #0f172a 0%, #1e1b4b 60%, #134e4a 100%);
+}
+html:not([data-theme="dark"]) .hero-disc,
+html:not([data-theme="dark"]) .results-stamp {
+  background: linear-gradient(135deg, #1e1b4b 0%, #0f766e 100%);
+}
+html:not([data-theme="dark"]) .session-error-card,
+html:not([data-theme="dark"]) .session-provider-warning,
+html:not([data-theme="dark"]) .stats-panel > .session-error {
+  background: linear-gradient(135deg, #fff1f2 0%, #ffedd5 100%);
+}
+html:not([data-theme="dark"]) .whisper-model-status {
+  background: linear-gradient(135deg, #f8fafc, #eef2ff);
+}
+html:not([data-theme="dark"]) .mic-check-symbol,
+html:not([data-theme="dark"]) .provider-icon {
+  background: linear-gradient(135deg, #e0e7ff, #cffafe);
+}
+html:not([data-theme="dark"]) .mic-meter-track {
+  background: #e2e8f0;
+}
+html:not([data-theme="dark"]) .streak-badge {
+  background: linear-gradient(135deg, #fef3c7, #fce7f3);
+}

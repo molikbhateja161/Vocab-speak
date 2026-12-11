@@ -39,7 +39,7 @@ export default function CustomTopicModal({ open, onClose, customTopics, onAdd, o
   };
 
   return (
-    <Modal open={open} onClose={onClose} panelClassName="modal-panel--wide scrollbar-thin">
+    <Modal open={open} onClose={onClose} panelClassName="modal-panel--wide scrollbar-thin" title="Your own topics">
       <h3 className="modal-title">Your own topics</h3>
       <p className="modal-text">
         Add topics and hint words yourself — these are saved on this device and mix right in
@@ -48,12 +48,16 @@ export default function CustomTopicModal({ open, onClose, customTopics, onAdd, o
 
       <form onSubmit={submit} className="topic-form">
         <input
+          aria-label="Topic title"
+          maxLength={160}
           value={form.title}
           onChange={update("title")}
           placeholder="Topic title, e.g. My First Job"
           className="input"
         />
         <textarea
+          aria-label="Topic prompt"
+          maxLength={1000}
           value={form.prompt}
           onChange={update("prompt")}
           placeholder="One-line prompt telling the speaker what to talk about"
@@ -61,14 +65,14 @@ export default function CustomTopicModal({ open, onClose, customTopics, onAdd, o
           className="input"
         />
         <div className="form-row">
-          <select value={form.category} onChange={update("category")} className="input form-select">
+          <select aria-label="Topic category" value={form.category} onChange={update("category")} className="input form-select">
             {CATEGORIES.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.label}
               </option>
             ))}
           </select>
-          <select value={form.difficulty} onChange={update("difficulty")} className="input form-select">
+          <select aria-label="Topic difficulty" value={form.difficulty} onChange={update("difficulty")} className="input form-select">
             {DIFFICULTIES.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.label}
@@ -77,6 +81,8 @@ export default function CustomTopicModal({ open, onClose, customTopics, onAdd, o
           </select>
         </div>
         <input
+          aria-label="Hint keywords"
+          maxLength={1000}
           value={form.keywords}
           onChange={update("keywords")}
           placeholder="Hint keywords, comma separated"

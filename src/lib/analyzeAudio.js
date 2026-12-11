@@ -71,6 +71,10 @@ export function voicedRegions(samples, floorDb = null) {
 
 export function analyzeAudio(samples, floorDb = null) {
   if (!samples || samples.length < 20) return null;
+  // Do not infer speech or silence across intervals where the page did not
+  // sample audio (for example after a background tab was suspended).
+  if (samples.some((sample, i) => i > 0 &&
+    (sample.t <= samples[i - 1].t || sample.t - samples[i - 1].t > 0.5))) return null;
 
   const voiced = voicedMask(samples, floorDb);
 
