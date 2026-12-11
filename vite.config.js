@@ -21,6 +21,13 @@ function registerJsonRoute(server, path, handler, maxBodyBytes) {
       return res;
     };
 
+    const declaredLength = Number(req.headers["content-length"]);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBodyBytes) {
+      return res.status(413).json({
+        error: path === "/api/transcribe-groq" ? "audio_too_large" : "invalid_request",
+      });
+    }
+
     const chunks = [];
     let size = 0;
     let rejected = false;
@@ -30,7 +37,9 @@ function registerJsonRoute(server, path, handler, maxBodyBytes) {
       if (size > maxBodyBytes) {
         rejected = true;
         chunks.length = 0;
-        res.status(413).json({ error: "invalid_request" });
+        res.status(413).json({
+          error: path === "/api/transcribe-groq" ? "audio_too_large" : "invalid_request",
+        });
         return;
       }
       chunks.push(chunk);
@@ -43,9 +52,8 @@ function registerJsonRoute(server, path, handler, maxBodyBytes) {
         await handler(req, res);
       } catch (error) {
         if (!res.writableEnded) {
-          res.status(500).json({
-            error: "local_api_failed",
-            detail: error?.message || "Local API route failed.",
+          res.status(error instanceof SyntaxError ? 400 : 500).json({
+            error: error instanceof SyntaxError ? "invalid_request" : "local_api_failed",
           });
         }
       }
@@ -76,8 +84,8 @@ function localApiRoutes(env) {
       // Vercel Functions do not run inside Vite, so expose the same handlers
       // through local middleware during development.
       registerJsonRoute(server, "/api/evaluate-session", evaluateSessionHandler, 100_000);
-      registerJsonRoute(server, "/api/live-transcription-token", liveTranscriptionTokenHandler, 10_000);
-      registerJsonRoute(server, "/api/transcribe-groq", transcribeGroqHandler, 3_600_000);
+      registerJsonRoute(server, "/api/live-transcription-token", liveTranscriptionTokenHandler, 8_000);
+      registerJsonRoute(server, "/api/transcribe-groq", transcribeGroqHandler, 3_800_000);
     },
   };
 }
@@ -105,10 +113,10 @@ export default defineConfig(({ mode }) => {
       ),
     },
     server: {
+      headers: isolationHeaders,
       port: 5173,
       open: true,
       allowedHosts: [".ngrok-free.app"],
-      headers: isolationHeaders,
     },
     preview: {
       headers: isolationHeaders,

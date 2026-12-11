@@ -3,7 +3,7 @@ const ERROR_MESSAGES = {
   model_not_configured: "AI feedback is not configured yet. Add GEMINI_API_KEY to Vercel and redeploy.",
   supabase_server_config_missing: "The coaching service cannot verify your account. Check the Supabase Vercel integration settings.",
   supabase_unavailable: "Supabase could not verify your account right now. Try again shortly.",
-    coaching_quota_not_configured: "The Supabase schema or SUPABASE_SECRET_KEY is not set up for AI feedback. Run the full supabase/schema.sql, confirm the server-only Supabase key is set in Vercel, then try again.",
+  coaching_quota_not_configured: "The Supabase schema or server-only Supabase key is not set up for AI feedback. Run the full supabase/schema.sql, confirm SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY is set in Vercel, then try again.",
   usage_limit_not_configured: "Guest feedback limits are not configured yet. Run the updated supabase/schema.sql, then try again.",
   invalid_session_details: "The selected topic or difficulty could not be sent. Try again.",
   daily_limit_reached: "You have used today's 5 AI feedback requests. Try again tomorrow.",
