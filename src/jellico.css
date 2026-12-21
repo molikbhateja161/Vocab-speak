@@ -960,47 +960,137 @@ html[data-theme] .scene-hint.hint {
 html[data-theme] .scene-roles.ask {
   position: relative;
   isolation: isolate;
-  width: min(670px, 100%);
-  min-height: 74px;
-  padding: 8px 10px 8px 26px;
+  width: fit-content;
+  min-width: min(500px, 100%);
+  max-width: min(700px, 100%);
+  min-height: 70px;
+  padding: 9px 10px 9px 22px;
   border-radius: 999px;
   border: 0;
   background: transparent;
-  box-shadow: 0 14px 34px color-mix(in srgb, var(--ink) 20%, transparent);
+  box-shadow:
+    0 16px 36px color-mix(in srgb, var(--ink) 18%, transparent),
+    0 2px 10px color-mix(in srgb, var(--ink) 8%, transparent);
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 14px;
   color: var(--word);
 }
 html[data-theme="dark"] .scene-roles.ask {
   color: #240511;
 }
 
+/* Soften GooPill inner highlights on wide hero pill so strokes stay subtle instead of harsh underlines */
+html[data-theme] .scene-roles.ask .goo .glint {
+  opacity: 0.16;
+  stroke-width: 2;
+}
+html[data-theme] .scene-roles.ask .goo .glow {
+  opacity: 0.14;
+  stroke-width: 2;
+}
+html[data-theme="dark"] .scene-roles.ask .goo .glint {
+  opacity: 0.28;
+}
+html[data-theme="dark"] .scene-roles.ask .goo .glow {
+  opacity: 0.14;
+}
+
 html[data-theme] .scene-roles.ask .line {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 html[data-theme] .scene-roles.ask label {
   flex: none;
-  font-size: 18px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  opacity: 0.88;
   color: inherit;
+  white-space: nowrap;
+}
+
+html[data-theme] .scene-select-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 14px 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 244, 245, 0.13);
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 245, 0.16);
+  transition:
+    background 0.22s ease,
+    box-shadow 0.22s ease,
+    transform 0.35s var(--boing);
+}
+html[data-theme] .scene-select-chip:hover {
+  background: rgba(255, 244, 245, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 245, 0.28);
+  transform: translateY(-1px);
+}
+html[data-theme] .scene-select-chip:focus-within {
+  background: rgba(255, 244, 245, 0.22);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 244, 245, 0.55),
+    0 0 0 3px rgba(255, 244, 245, 0.16);
+}
+html[data-theme="dark"] .scene-select-chip {
+  background: rgba(36, 5, 17, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(36, 5, 17, 0.12);
+}
+html[data-theme="dark"] .scene-select-chip:hover {
+  background: rgba(36, 5, 17, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(36, 5, 17, 0.22);
+}
+html[data-theme="dark"] .scene-select-chip:focus-within {
+  background: rgba(36, 5, 17, 0.15);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(36, 5, 17, 0.45),
+    0 0 0 3px rgba(36, 5, 17, 0.14);
+}
+
+html[data-theme] .scene-select-value {
+  font-family: var(--fat);
+  font-size: clamp(19px, 2.05vw, 23px);
+  line-height: 1.05;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-theme] .scene-select-chevron {
+  flex: none;
+  opacity: 0.78;
+  transition: transform 0.25s var(--boing), opacity 0.2s ease;
+}
+html[data-theme] .scene-select-chip:hover .scene-select-chevron,
+html[data-theme] .scene-select-chip:focus-within .scene-select-chevron {
+  opacity: 1;
+  transform: translateY(1px);
 }
 
 html[data-theme] .scene-roles.ask select {
-  flex: 1;
-  min-width: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   border: 0;
   outline: 0;
-  background: transparent;
+  opacity: 0;
+  margin: 0;
+  padding: 0;
   color: inherit;
-  font-family: var(--fat);
-  font-size: clamp(20px, 2.3vw, 27px);
-  line-height: 1.1;
+  font-family: var(--body);
+  font-size: 16px;
   cursor: pointer;
 }
 html[data-theme] .scene-roles.ask select option {
@@ -1011,6 +1101,14 @@ html[data-theme="dark"] .scene-roles.ask select option {
   color: #ffeef3;
   background: #2b121e;
 }
+
+html[data-theme] .scene-roles.ask .scene-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 html[data-theme="dark"] .scene-roles.ask .fat.quiet {
   color: #240511;
 }
@@ -1024,8 +1122,48 @@ html[data-theme] .scene-roles.ask .hero-swap-btn {
   align-items: center;
   justify-content: center;
   gap: 7px;
+  height: 48px;
+  padding: 0 18px;
+  border-radius: 999px;
+  white-space: nowrap;
+  background: rgba(255, 244, 245, 0.11);
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 245, 0.15);
+  transition:
+    background 0.22s ease,
+    box-shadow 0.22s ease,
+    transform 0.35s var(--boing);
+}
+html[data-theme] .scene-roles.ask .hero-swap-btn:hover:not(:disabled) {
+  background: rgba(255, 244, 245, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 245, 0.26);
+  transform: translateY(-1px);
+}
+html[data-theme="dark"] .scene-roles.ask .hero-swap-btn {
+  background: rgba(36, 5, 17, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(36, 5, 17, 0.12);
+}
+html[data-theme="dark"] .scene-roles.ask .hero-swap-btn:hover:not(:disabled) {
+  background: rgba(36, 5, 17, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(36, 5, 17, 0.22);
+}
+
+html[data-theme] .scene-roles.ask .hero-speak-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 50px;
+  padding: 0 22px;
   white-space: nowrap;
 }
+html[data-theme] .scene-roles.ask .hero-speak-btn .speak-arrow {
+  display: inline-block;
+  transition: transform 0.35s var(--boing);
+}
+html[data-theme] .scene-roles.ask .hero-speak-btn:hover:not(:disabled) .speak-arrow {
+  transform: translateX(3px);
+}
+
 html[data-theme] .hero-swap-btn .swap-icon {
   display: inline-block;
   font-size: 0.92em;
@@ -1236,25 +1374,36 @@ html[data-theme] .scene-prompt-title {
     font-size: clamp(50px, 17vw, 96px);
   }
   html[data-theme] .scene-roles.ask {
+    width: 100%;
+    min-width: 0;
     flex-wrap: wrap;
     border-radius: 28px;
-    padding: 14px 18px;
+    padding: 14px 16px;
     gap: 10px 8px;
   }
   html[data-theme] .scene-roles.ask .line {
     flex-basis: 100%;
     justify-content: space-between;
-    padding-inline: 4px;
+    padding-inline: 2px;
   }
   html[data-theme] .scene-roles.ask label {
     font-size: 15px;
   }
-  html[data-theme] .scene-roles.ask select {
-    text-align: right;
-    font-size: 21px;
+  html[data-theme] .scene-select-chip {
+    max-width: 64%;
+    padding: 7px 12px 7px 14px;
+  }
+  html[data-theme] .scene-select-value {
+    font-size: 19px;
+  }
+  html[data-theme] .scene-roles.ask .scene-actions {
+    flex-basis: 100%;
+    display: flex;
+    gap: 8px;
   }
   html[data-theme] .scene-roles.ask .fat {
     flex: 1;
+    height: 44px;
     min-height: 44px;
     font-size: 17px;
     padding: 0 14px;

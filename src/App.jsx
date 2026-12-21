@@ -505,22 +505,55 @@ export default function App() {
                   <GooPill dark />
                   <div className="line">
                     <label htmlFor="scene-category">Make it about</label>
-                    <select id="scene-category" value={category} onChange={(event) => handleCategory(event.target.value)}>
-                      <option value="all">Anything</option>
-                      {CATEGORIES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-                    </select>
+                    <div className="scene-select-chip">
+                      <span className="scene-select-value" aria-hidden="true">
+                        {category === "all"
+                          ? "Anything"
+                          : CATEGORIES.find((c) => c.id === category)?.label || "Anything"}
+                      </span>
+                      <svg
+                        className="scene-select-chevron"
+                        width="14"
+                        height="14"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M4 6.25L8 10.25L12 6.25"
+                          stroke="currentColor"
+                          strokeWidth="2.1"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <select id="scene-category" value={category} onChange={(event) => handleCategory(event.target.value)}>
+                        <option value="all">Anything</option>
+                        {CATEGORIES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                      </select>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    className={`fat quiet hero-swap-btn ${spinning ? "is-swapping" : ""}`}
-                    onClick={() => pickTopic()}
-                    disabled={spinning}
-                    aria-label="Swap"
-                  >
-                    <span className="swap-icon" aria-hidden="true">↻</span>
-                    <span>{spinning ? "Picking…" : "Swap"}</span>
-                  </button>
-                  <button type="button" className="fat" onClick={() => topic && setStage("session")} disabled={!topic || spinning}>Speak →</button>
+                  <div className="scene-actions">
+                    <button
+                      type="button"
+                      className={`fat quiet hero-swap-btn ${spinning ? "is-swapping" : ""}`}
+                      onClick={() => pickTopic()}
+                      disabled={spinning}
+                      aria-label="Swap"
+                    >
+                      <span className="swap-icon" aria-hidden="true">↻</span>
+                      <span>{spinning ? "Picking…" : "Swap"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="fat hero-speak-btn"
+                      onClick={() => topic && setStage("session")}
+                      disabled={!topic || spinning}
+                    >
+                      <span>Speak</span>
+                      <span className="speak-arrow" aria-hidden="true">→</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="scene-prompt" aria-live="polite">
                   <div className={`scene-prompt-pill ${spinning ? "is-picking" : ""} ${justLanded ? "is-landed" : ""}`}>
