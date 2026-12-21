@@ -76,6 +76,7 @@ export default function SessionScreen({
   onRetryWhisper,
   geminiApiKey,
   groqApiKey,
+  supabase = null,
   onOpenSettings,
   countdownStepMs = 1000,
 }) {
@@ -208,6 +209,7 @@ export default function SessionScreen({
         stream,
         startTime: t0,
         geminiApiKey,
+        supabase,
       });
       if (runId !== sessionRunRef.current) {
         speech.cancel();
@@ -244,7 +246,7 @@ export default function SessionScreen({
     const rawAudioBlob = await speech.finishAudio();
     const audioSamples = audio.stop();
     const [finalSpeech, playbackAudio] = await Promise.all([
-      speech.stop({ groqApiKey }),
+      speech.stop({ groqApiKey, supabase }),
       rawAudioBlob ? preparePlaybackAudio(rawAudioBlob, 0) : Promise.resolve({ playbackBlob: null, duration: null, samples: null }),
     ]);
     if (runId !== sessionRunRef.current) return;

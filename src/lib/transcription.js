@@ -1,3 +1,5 @@
+import { optionalAuthHeaders } from "./authHeader.js";
+
 export const WHISPER_MODEL_ID = "base.en-q5_1";
 let localWhisper;
 let localWhisperLoading;
@@ -24,6 +26,8 @@ export function assertWhisperEnvironment() {
 
 function apiError(message) {
   const messages = {
+    sign_in_required: "Your sign-in needs refreshing. Sign in again or add a personal API key in Settings.",
+    guest_api_disabled: "Guest access with the app's free API keys is disabled. Sign in or add your own personal key in Settings.",
     missing_api_key: "Add a personal provider API key in Settings or ask the app owner to configure the server key.",
     provider_not_configured: "This provider has no server key configured. Add a personal key in Settings or ask the app owner to configure one.",
     usage_limit_not_configured: "Shared transcription is unavailable because the API cannot verify guest limits. The app owner must apply supabase/schema.sql and configure SUPABASE_URL plus SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) for the API.",
@@ -158,13 +162,15 @@ async function runLocalWhisper(blob) {
   };
 }
 
-export async function transcribeWithGroq(blob, apiKey, signal) {
+export async function transcribeWithGroq(blob, apiKey, signal, supabase = null) {
   if (!blob?.size) throw new Error("empty_recording");
   const key = apiKey?.trim();
+  const authHeaders = await optionalAuthHeaders(supabase);
   const response = await fetch("/api/transcribe-groq", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...authHeaders,
       ...(key ? { "X-Groq-Api-Key": key } : {}),
     },
     body: JSON.stringify({

@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { guestHashFromRequest } from "./lib/guest-quota.js";
+import {
+  finishFallbackCoaching,
+  guestHashFromRequest,
+  parseGuestApiState,
+  reserveFallbackCoaching,
+} from "./lib/guest-quota.js";
 
 const RUBRIC_VERSION = "2026-12-07";
 const MAX_TRANSCRIPT_CHARS = 12_000;
@@ -72,15 +77,21 @@ export function createHandler({
     }
     const token = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
 
-    const url = env.SUPABASE_URL;
-    const publicKey = env.SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY;
-    const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY;
-    if (!url || !serviceKey || (token && !publicKey)) {
-      return reply(res, 503, { error: "supabase_server_config_missing" });
-    }
     const suppliedKey = typeof req.headers["x-gemini-api-key"] === "string"
       ? req.headers["x-gemini-api-key"].trim() : "";
     if (suppliedKey.length > 256) return reply(res, 400, { error: "invalid_api_key" });
+
+    const url = env.SUPABASE_URL;
+    const publicKey = env.SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY;
+    const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY;
+    const guestState = parseGuestApiState(env);
+    if (!token && !guestState.enabled && !suppliedKey) {
+      return reply(res, 401, { error: "guest_api_disabled" });
+    }
+    const openGuestMode = !token && guestState.explicit && guestState.enabled;
+    if (token ? (!url || !publicKey || !serviceKey) : (!openGuestMode && (!url || !serviceKey))) {
+      return reply(res, 503, { error: "supabase_server_config_missing" });
+    }
     const geminiKey = suppliedKey || env.GEMINI_API_KEY;
     const models = [...new Set((env.GEMINI_MODEL || "gemini-3.5-flash-lite")
       .split(",").map((model) => model.trim()).filter(Boolean))].slice(0, 2);
@@ -122,23 +133,41 @@ export function createHandler({
       }
     }
 
+    if (!user && !guestState.enabled && !suppliedKey) {
+      return reply(res, 401, { error: "guest_api_disabled" });
+    }
+
     // Quota settlement is service-role only: users cannot refund their own
     // in-flight requests to evade the cap through a directly callable RPC.
-    const admin = makeClient(url, serviceKey, options);
-    const guestHash = user ? "" : guestHashFromRequest(req, serviceKey);
-    if (!user && !guestHash) return reply(res, 503, { error: "usage_limit_not_configured" });
+    const admin = url && serviceKey ? makeClient(url, serviceKey, options) : null;
+    const guestHash = user || !serviceKey ? "" : guestHashFromRequest(req, serviceKey);
+    if (!user && !openGuestMode && !guestHash) {
+      return reply(res, 503, { error: "usage_limit_not_configured" });
+    }
     const reservationName = user ? "reserve_ai_coaching_request" : "reserve_guest_ai_coaching_request";
     const settlementName = user ? "finish_ai_coaching_request" : "finish_guest_ai_coaching_request";
     const identityParams = user ? { p_user_id: user.id } : { p_guest_hash: guestHash };
     const params = { ...identityParams, p_request_id: requestId };
     const fingerprint = createHash("sha256").update(JSON.stringify(details)).digest("hex");
     let reservation;
-    try {
-      const { data, error } = await admin.rpc(reservationName, { ...params, p_fingerprint: fingerprint });
-      if (error || !data) throw new Error("reservation failed");
-      reservation = data;
-    } catch {
+    let usingFallbackQuota = false;
+    if (user || (admin && guestHash)) {
+      try {
+        const { data, error } = await admin.rpc(reservationName, { ...params, p_fingerprint: fingerprint });
+        if (error || !data) throw new Error("reservation failed");
+        reservation = data;
+      } catch {
+        if (!openGuestMode) return reply(res, 503, { error: "coaching_quota_not_configured" });
+        usingFallbackQuota = true;
+      }
+    } else if (openGuestMode) {
+      usingFallbackQuota = true;
+    } else {
       return reply(res, 503, { error: "coaching_quota_not_configured" });
+    }
+
+    if (usingFallbackQuota) {
+      reservation = reserveFallbackCoaching({ req, requestId, fingerprint, limit: 5 });
     }
     if (reservation.status === "cached") return reply(res, 200, reservation.result);
     if (reservation.status === "pending") return reply(res, 409, { error: "evaluation_pending" });
@@ -190,13 +219,17 @@ export function createHandler({
     const result = evaluation
       ? { ...evaluation, requestId, model: usedModel, rubricVersion: RUBRIC_VERSION }
       : null;
-    try {
-      const { error } = await admin.rpc(settlementName, { ...params, p_result: result });
-      if (error) throw new Error("settlement failed");
-    } catch {
-      // The reservation remains retryable after a short lease if Supabase
-      // disappears during settlement; never charge it a second time now.
-      return reply(res, 503, { error: "evaluation_settlement_failed" });
+    if (usingFallbackQuota) {
+      finishFallbackCoaching({ req, requestId, result });
+    } else {
+      try {
+        const { error } = await admin.rpc(settlementName, { ...params, p_result: result });
+        if (error) throw new Error("settlement failed");
+      } catch {
+        // The reservation remains retryable after a short lease if Supabase
+        // disappears during settlement; never charge it a second time now.
+        return reply(res, 503, { error: "evaluation_settlement_failed" });
+      }
     }
     return result
       ? reply(res, 200, result)

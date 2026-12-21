@@ -152,3 +152,81 @@ test("Groq route enforces a bounded audio upload and maps provider errors", asyn
     body: { audioBase64: "YQ==", mimeType: "audio/webm" },
   })).body.error, "provider_rate_limited");
 });
+
+test("GUEST_API=false blocks unsigned-in transcription server keys while signed-in and BYO keys work", async () => {
+  const env = {
+    GEMINI_API_KEY: "server-gemini",
+    GROQ_API_KEY: "server-groq",
+    GUEST_API: "false",
+  };
+  const liveHandler = createLiveTokenHandler({
+    env,
+    verifyUser: async (req) => (req.headers.authorization === "Bearer valid"
+      ? { status: "authenticated", user: { id: "u1" } }
+      : { status: "guest", user: null }),
+    fetchImpl: async () => ({ ok: true, json: async () => ({ name: "auth_tokens/live-1" }) }),
+  });
+  const groqHandler = createGroqHandler({
+    env,
+    verifyUser: async (req) => (req.headers.authorization === "Bearer valid"
+      ? { status: "authenticated", user: { id: "u1" } }
+      : { status: "guest", user: null }),
+    fetchImpl: async () => ({ ok: true, json: async () => ({ text: "Signed in transcript" }) }),
+  });
+
+  const guestLive = await responseFor(liveHandler, {
+    headers: { host: "example.test", origin: "https://example.test" },
+  });
+  assert.equal(guestLive.status, 401);
+  assert.equal(guestLive.body.error, "guest_api_disabled");
+
+  const guestGroq = await responseFor(groqHandler, {
+    headers: { host: "example.test", origin: "https://example.test" },
+    body: { audioBase64: "YQ==", mimeType: "audio/webm" },
+  });
+  assert.equal(guestGroq.status, 401);
+  assert.equal(guestGroq.body.error, "guest_api_disabled");
+
+  const byoLive = await responseFor(liveHandler);
+  assert.equal(byoLive.status, 200);
+
+  const authedLive = await responseFor(liveHandler, {
+    headers: { host: "example.test", origin: "https://example.test", authorization: "Bearer valid" },
+  });
+  assert.equal(authedLive.status, 200);
+
+  const authedGroq = await responseFor(groqHandler, {
+    headers: { host: "example.test", origin: "https://example.test", authorization: "Bearer valid" },
+    body: { audioBase64: "YQ==", mimeType: "audio/webm" },
+  });
+  assert.equal(authedGroq.status, 200);
+});
+
+test("GUEST_API=true allows unsigned-in transcription using server keys even when Supabase guest quota is unavailable", async () => {
+  const env = {
+    GEMINI_API_KEY: "server-gemini",
+    GROQ_API_KEY: "server-groq",
+    GUEST_API: "true",
+  };
+  const liveHandler = createLiveTokenHandler({
+    env,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ name: "auth_tokens/guest-live" }) }),
+  });
+  const groqHandler = createGroqHandler({
+    env,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ text: "Guest transcript" }) }),
+  });
+
+  const guestLive = await responseFor(liveHandler, {
+    headers: { host: "example.test", origin: "https://example.test", "x-real-ip": "203.0.113.50" },
+  });
+  assert.equal(guestLive.status, 200);
+  assert.equal(guestLive.body.token, "auth_tokens/guest-live");
+
+  const guestGroq = await responseFor(groqHandler, {
+    headers: { host: "example.test", origin: "https://example.test", "x-real-ip": "203.0.113.51" },
+    body: { audioBase64: "YQ==", mimeType: "audio/webm" },
+  });
+  assert.equal(guestGroq.status, 200);
+  assert.equal(guestGroq.body.text, "Guest transcript");
+});

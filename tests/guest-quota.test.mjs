@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { claimGuestProviderUsage, guestHashFromRequest } from "../api/lib/guest-quota.js";
+import {
+  claimGuestProviderUsage,
+  guestHashFromRequest,
+  isGuestApiEnabled,
+  parseGuestApiState,
+} from "../api/lib/guest-quota.js";
+
+test("GUEST_API parses true/false toggles and keeps default enabled cleanly", () => {
+  assert.deepEqual(parseGuestApiState({}), { enabled: true, explicit: false });
+  assert.deepEqual(parseGuestApiState({ GUEST_API: "true" }), { enabled: true, explicit: true });
+  assert.deepEqual(parseGuestApiState({ GUEST_API: "FALSE" }), { enabled: false, explicit: true });
+  assert.deepEqual(parseGuestApiState({ GUEST_API_ENABLED: "0" }), { enabled: false, explicit: true });
+  assert.equal(isGuestApiEnabled({ GUEST_API: "no" }), false);
+  assert.equal(isGuestApiEnabled({ GUEST_API: "on" }), true);
+});
 
 test("guest identifiers are keyed hashes and require a valid client IP", () => {
   const request = { headers: { "x-real-ip": "203.0.113.12" } };

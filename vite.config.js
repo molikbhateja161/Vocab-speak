@@ -80,6 +80,8 @@ function localApiRoutes(env) {
       setServerEnv("GEMINI_API_KEY", env.GEMINI_API_KEY);
       setServerEnv("GEMINI_MODEL", env.GEMINI_MODEL);
       setServerEnv("GROQ_API_KEY", env.GROQ_API_KEY);
+      setServerEnv("GUEST_API", env.GUEST_API ?? env.GUEST_API_ENABLED ?? env.VITE_GUEST_API);
+      setServerEnv("GUEST_API_ENABLED", env.GUEST_API_ENABLED ?? env.GUEST_API ?? env.VITE_GUEST_API);
 
       // Vercel Functions do not run inside Vite, so expose the same handlers
       // through local middleware during development.
@@ -110,6 +112,11 @@ export default defineConfig(({ mode }) => {
           env.SUPABASE_PUBLISHABLE_KEY ||
           env.SUPABASE_ANON_KEY ||
           ""
+      ),
+      __GUEST_API_ENABLED__: JSON.stringify(
+        !["false", "0", "no", "off"].includes(
+          String(env.GUEST_API ?? env.GUEST_API_ENABLED ?? env.VITE_GUEST_API ?? "true").trim().toLowerCase()
+        )
       ),
     },
     server: {

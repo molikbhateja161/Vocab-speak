@@ -1,5 +1,8 @@
+import { optionalAuthHeaders } from "./authHeader.js";
+
 const ERROR_MESSAGES = {
   sign_in_required: "Your sign-in needs refreshing. Retry or sign in again; guest feedback is also available.",
+  guest_api_disabled: "Guest access with the app's free API keys is disabled. Sign in or add your own Gemini API key in Settings.",
   model_not_configured: "AI feedback is not configured yet. Add GEMINI_API_KEY to Vercel and redeploy.",
   supabase_server_config_missing: "The coaching service cannot verify your account. Check the Supabase Vercel integration settings.",
   supabase_unavailable: "Supabase could not verify your account right now. Try again shortly.",
@@ -18,13 +21,7 @@ const ERROR_MESSAGES = {
 };
 
 export async function evaluateTranscript({ supabase, transcript, topic, topicPrompt, difficulty, geminiApiKey, requestId }) {
-  let accessToken = "";
-  try {
-    const session = await supabase?.auth?.getSession?.();
-    accessToken = session?.data?.session?.access_token || "";
-  } catch {
-    // The endpoint supports guests when there is no browser session.
-  }
+  const authHeaders = await optionalAuthHeaders(supabase);
 
   let response;
   try {
@@ -32,7 +29,7 @@ export async function evaluateTranscript({ supabase, transcript, topic, topicPro
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...authHeaders,
         ...(geminiApiKey ? { "X-Gemini-Api-Key": geminiApiKey } : {}),
       },
       body: JSON.stringify({ transcript, topic, topicPrompt, difficulty, requestId }),

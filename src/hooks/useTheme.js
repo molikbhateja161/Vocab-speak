@@ -8,9 +8,6 @@ export function readStoredTheme() {
     const stored = window.localStorage.getItem(THEME_KEY);
     if (stored === "light" || stored === "dark") return stored;
   } catch { /* storage unavailable */ }
-  try {
-    if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) return "dark";
-  } catch { /* matchMedia unavailable */ }
   return "light";
 }
 
@@ -21,7 +18,7 @@ export function applyTheme(theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLORS[theme]);
 }
 
-// Light/dark preference: saved choice wins, otherwise the OS setting.
+// Light/dark preference: saved choice wins, otherwise defaults to light mode.
 export function useTheme() {
   const [theme, setTheme] = useState(readStoredTheme);
 

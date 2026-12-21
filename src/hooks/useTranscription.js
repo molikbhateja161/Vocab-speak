@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSpeechRecognition } from "./useSpeechRecognition.js";
+import { optionalAuthHeaders } from "../lib/authHeader.js";
 import {
   assertWhisperEnvironment,
   transcribeWithGroq,
@@ -81,12 +82,16 @@ function encodePcm(samples) {
   return btoa(binary);
 }
 
-async function connectGemini(apiKey, stream, startedAt, onText, onStatus, onError, signal) {
+async function connectGemini(apiKey, stream, startedAt, onText, onStatus, onError, signal, supabase = null) {
   if (signal?.aborted) throw new Error("aborted");
   onStatus("Getting a short-lived Gemini session token…");
+  const authHeaders = await optionalAuthHeaders(supabase);
   const tokenResponse = await fetch("/api/live-transcription-token", {
     method: "POST",
-    headers: apiKey?.trim() ? { "X-Gemini-Api-Key": apiKey.trim() } : {},
+    headers: {
+      ...authHeaders,
+      ...(apiKey?.trim() ? { "X-Gemini-Api-Key": apiKey.trim() } : {}),
+    },
     signal: signal
       ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
       : AbortSignal.timeout(12_000),
@@ -304,7 +309,7 @@ export function useTranscription() {
     setRecordingAudio(false);
   }, []);
 
-  const start = useCallback(async (provider, { stream, startTime, geminiApiKey, preserve = false } = {}) => {
+  const start = useCallback(async (provider, { stream, startTime, geminiApiKey, supabase = null, preserve = false } = {}) => {
     startControllerRef.current?.abort();
     startControllerRef.current = null;
     requestControllerRef.current?.abort();
@@ -368,7 +373,8 @@ export function useTranscription() {
           setError(reason);
           setStatus("Gemini Live connection was interrupted.");
         },
-        controller.signal
+        controller.signal,
+        supabase
       );
       if (!controller.signal.aborted && !recordingRef.current) {
         const rec = tryStartRecorder(stream);
@@ -426,7 +432,7 @@ export function useTranscription() {
     }
   }, []);
 
-  const stop = useCallback(async ({ groqApiKey } = {}) => {
+  const stop = useCallback(async ({ groqApiKey, supabase = null } = {}) => {
     const provider = providerRef.current;
     const audioOffsetSeconds = audioOffsetRef.current;
     if (provider === "browser") {
@@ -465,7 +471,7 @@ export function useTranscription() {
           ? transcribeWithWhisper(blob, (message) => {
             if (runId === generationRef.current) setStatus(message);
           })
-          : transcribeWithGroq(blob, groqApiKey, requestController.signal),
+          : transcribeWithGroq(blob, groqApiKey, requestController.signal, supabase),
         previewStopPromise,
       ]);
       if (runId !== generationRef.current) {

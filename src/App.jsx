@@ -649,6 +649,7 @@ export default function App() {
               onRetryWhisper={() => setWhisperRetry((attempt) => attempt + 1)}
               geminiApiKey={geminiApiKey}
               groqApiKey={groqApiKey}
+              supabase={supabase}
               onOpenSettings={() => setSettingsOpen(true)}
             />
           </Suspense>

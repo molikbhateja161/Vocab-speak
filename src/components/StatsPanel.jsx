@@ -293,7 +293,13 @@ export default function StatsPanel({
             )}
           </div>
           {coachingState?.status === "loading" && <p className="coach-note">Reading your transcript and preparing feedback…</p>}
-          {coachingState?.status === "signed-out" && <p className="coach-note">AI feedback works for guests too; sign in to save this session to account history.</p>}
+          {coachingState?.status === "signed-out" && (
+            <p className="coach-note">
+              {typeof __GUEST_API_ENABLED__ !== "undefined" && !__GUEST_API_ENABLED__
+                ? "Sign in or add your own Gemini API key in Settings for AI coaching feedback."
+                : "AI feedback works for guests too; sign in to save this session to account history."}
+            </p>
+          )}
           {coachingState?.status === "error" && <p className="coach-note coach-error">{coachingState.message}</p>}
           {coachingState?.status === "error" && (
             <button onClick={onRetryCoaching} className="btn-ghost">Retry AI feedback</button>

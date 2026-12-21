@@ -1,4 +1,9 @@
-import { claimGuestProviderUsage } from "./lib/guest-quota.js";
+import {
+  claimFallbackProviderUsage,
+  claimGuestProviderUsage,
+  parseGuestApiState,
+  verifyRequestUser,
+} from "./lib/guest-quota.js";
 
 const MAX_BASE64_AUDIO_CHARS = 3_500_000;
 const ALLOWED_MIME_TYPES = new Set([
@@ -24,6 +29,7 @@ export function createHandler({
   env = process.env,
   fetchImpl = (...args) => fetch(...args),
   claimUsage = claimGuestProviderUsage,
+  verifyUser = verifyRequestUser,
 } = {}) {
   return async function handler(req, res) {
     if (req.method !== "POST") return reply(res, 405, { error: "method_not_allowed" });
@@ -59,9 +65,25 @@ export function createHandler({
         return reply(res, 413, { error: "audio_too_large" });
       }
       if (!suppliedKey) {
-        const usage = await claimUsage({ req, env, provider: "groq_transcription", limit: 5 });
-        if (usage.status === "limited") return reply(res, 429, { error: "daily_limit_reached" });
-        if (usage.status !== "reserved") return reply(res, 503, { error: "usage_limit_not_configured" });
+        const auth = await verifyUser(req, env);
+        if (auth.status === "invalid") return reply(res, 401, { error: "sign_in_required" });
+        if (auth.status === "config_missing") return reply(res, 503, { error: "supabase_server_config_missing" });
+        if (auth.status === "unavailable") return reply(res, 503, { error: "supabase_unavailable" });
+
+        if (!auth.user) {
+          const guestState = parseGuestApiState(env);
+          if (!guestState.enabled) return reply(res, 401, { error: "guest_api_disabled" });
+          const usage = await claimUsage({ req, env, provider: "groq_transcription", limit: 5 });
+          if (usage.status === "limited") return reply(res, 429, { error: "daily_limit_reached" });
+          if (usage.status !== "reserved") {
+            if (guestState.explicit && guestState.enabled) {
+              const fallback = claimFallbackProviderUsage({ req, provider: "groq_transcription", limit: 5 });
+              if (fallback.status === "limited") return reply(res, 429, { error: "daily_limit_reached" });
+            } else {
+              return reply(res, 503, { error: "usage_limit_not_configured" });
+            }
+          }
+        }
       }
       const form = new FormData();
       form.append("model", "whisper-large-v3-turbo");

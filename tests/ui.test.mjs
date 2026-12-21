@@ -270,9 +270,9 @@ test("session exposes each transcription engine and allows Gemini with the app k
   assert.equal(view.queryByText("Add a Gemini API key in Settings before using live transcription."), null);
 });
 
-test("theme switch toggles dark mode, persists the choice, and restores it", async () => {
+test("theme switch defaults to light mode even with dark OS preference, toggles, persists, and restores", async () => {
   window.localStorage.removeItem("vocabSpeak.theme");
-  window.matchMedia = () => ({ matches: false });
+  window.matchMedia = () => ({ matches: true });
   const view = render(createElement(App));
   const toggle = view.getByRole("switch", { name: "Dark mode" });
   assert.equal(toggle.getAttribute("aria-checked"), "false");

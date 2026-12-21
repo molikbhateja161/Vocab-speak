@@ -131,3 +131,31 @@ test("service role configuration is required and never sent to Gemini", async ()
   assert.equal((await s.run()).status, 503);
   assert.equal(s.fetches.length, 0);
 });
+
+test("GUEST_API=false blocks unsigned-in coaching while allowing signed-in users", async () => {
+  const s = setup();
+  s.env.GUEST_API = "false";
+  const guestRes = await s.run({
+    headers: { host: "example.invalid", origin: "https://example.invalid", "x-real-ip": "203.0.113.99" },
+  });
+  assert.equal(guestRes.status, 401);
+  assert.equal(guestRes.body.error, "guest_api_disabled");
+  assert.equal(s.fetches.length, 0);
+
+  const userRes = await s.run();
+  assert.equal(userRes.status, 200);
+});
+
+test("GUEST_API=true allows unsigned-in coaching without Supabase service-role guest quota", async () => {
+  const s = setup();
+  s.env.GUEST_API = "true";
+  delete s.env.SUPABASE_URL;
+  delete s.env.SUPABASE_PUBLISHABLE_KEY;
+  delete s.env.SUPABASE_SERVICE_ROLE_KEY;
+  const response = await s.run({
+    headers: { host: "example.invalid", origin: "https://example.invalid", "x-real-ip": "203.0.113.77" },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(s.fetches.length, 1);
+  assert.equal(s.fetches[0].options.headers["x-goog-api-key"], "synthetic-provider");
+});
