@@ -230,3 +230,20 @@ test("GUEST_API=true allows unsigned-in transcription using server keys even whe
   assert.equal(guestGroq.status, 200);
   assert.equal(guestGroq.body.text, "Guest transcript");
 });
+
+test("Gemini Live token route forwards provider error details safely", async () => {
+  const handler = createLiveTokenHandler({
+    env: { GEMINI_API_KEY: "server-gemini", GUEST_API: "true" },
+    fetchImpl: async () => ({
+      ok: false,
+      status: 403,
+      json: async () => ({ error: { message: "Model gemini-3.5-transcribe-live not enabled for project" } }),
+    }),
+  });
+  const res = await responseFor(handler, {
+    headers: { host: "example.test", origin: "https://example.test", "x-real-ip": "203.0.113.52" },
+  });
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error, "model_unavailable");
+  assert.match(res.body.detail, /not enabled/);
+});

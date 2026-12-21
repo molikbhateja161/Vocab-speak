@@ -58,6 +58,7 @@ export function createHandler({
     }
 
     try {
+      const liveModel = env.GEMINI_LIVE_MODEL?.trim() || MODEL;
       const timestamp = now();
       const response = await fetchImpl("https://generativelanguage.googleapis.com/v1alpha/auth_tokens", {
         method: "POST",
@@ -67,7 +68,7 @@ export function createHandler({
           expireTime: new Date(timestamp + 5 * 60_000).toISOString(),
           newSessionExpireTime: new Date(timestamp + 60_000).toISOString(),
           liveConnectConstraints: {
-            model: MODEL,
+            model: liveModel,
             config: {
               responseModalities: ["TEXT"],
               inputAudioTranscription: { mode: "VERBATIM" },
@@ -77,16 +78,30 @@ export function createHandler({
         signal: AbortSignal.timeout(8_000),
       });
       if (!response.ok) {
-        return reply(res, response.status === 401 || response.status === 403 ? 401 : 502, {
-          error: response.status === 401 || response.status === 403
-            ? "invalid_api_key" : "model_unavailable",
+        const errPayload = await response.json().catch(() => ({}));
+        const detail = typeof errPayload?.error?.message === "string"
+          ? errPayload.error.message.slice(0, 240)
+          : "";
+        if (response.status === 429) {
+          return reply(res, 429, { error: "provider_rate_limited", ...(detail ? { detail } : {}) });
+        }
+        if (response.status === 401 || response.status === 403) {
+          const isAccessIssue = response.status === 403 && !/api key|invalid|expired/i.test(detail);
+          return reply(res, response.status, {
+            error: isAccessIssue ? "model_unavailable" : "invalid_api_key",
+            ...(detail ? { detail } : {}),
+          });
+        }
+        return reply(res, 502, {
+          error: "model_unavailable",
+          ...(detail ? { detail } : {}),
         });
       }
       const payload = await response.json();
       if (typeof payload.name !== "string" || !payload.name) {
         return reply(res, 502, { error: "model_unavailable" });
       }
-      return reply(res, 200, { token: payload.name });
+      return reply(res, 200, { token: payload.name, model: liveModel });
     } catch {
       return reply(res, 502, { error: "model_unavailable" });
     }

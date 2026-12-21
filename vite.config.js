@@ -79,6 +79,7 @@ function localApiRoutes(env) {
       setServerEnv("SUPABASE_SERVICE_ROLE_KEY", env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY);
       setServerEnv("GEMINI_API_KEY", env.GEMINI_API_KEY);
       setServerEnv("GEMINI_MODEL", env.GEMINI_MODEL);
+      setServerEnv("GEMINI_LIVE_MODEL", env.GEMINI_LIVE_MODEL);
       setServerEnv("GROQ_API_KEY", env.GROQ_API_KEY);
       setServerEnv("GUEST_API", env.GUEST_API ?? env.GUEST_API_ENABLED ?? env.VITE_GUEST_API);
       setServerEnv("GUEST_API_ENABLED", env.GUEST_API_ENABLED ?? env.GUEST_API ?? env.VITE_GUEST_API);

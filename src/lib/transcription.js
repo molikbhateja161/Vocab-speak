@@ -200,7 +200,11 @@ export async function transcribeWithGroq(blob, apiKey, signal, supabase = null) 
 }
 
 export function transcriptionErrorMessage(error) {
-  return apiError(error?.message);
+  const base = apiError(error?.message);
+  if (typeof error?.detail === "string" && error.detail.trim()) {
+    return `${base} (${error.detail.trim()})`;
+  }
+  return base;
 }
 
 export const transcriptionProviders = [
