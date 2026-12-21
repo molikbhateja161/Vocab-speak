@@ -5,22 +5,51 @@
 }
 
 .th-word {
+  display: inline;
+  border: 0;
+  font: inherit;
+  color: inherit;
   padding: 0.1rem 0.25rem;
   border-radius: 0.3rem;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
+  transition: transform 0.18s ease, background-color 0.14s ease, color 0.14s ease, box-shadow 0.18s ease;
+}
+
+button.th-word,
+button.th-pause {
+  cursor: pointer;
+}
+
+button.th-word:hover {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--jelly, #e81450) 55%, transparent);
+}
+
+.th-word.is-active {
+  background: var(--jelly, #e81450) !important;
+  color: #ffffff;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--jelly, #e81450) 40%, transparent);
 }
 
 .th-pause {
   display: inline-block;
   margin: 0 0.4rem;
   padding: 0 0.5rem;
+  background: transparent;
+  font: inherit;
   border: 1px solid rgba(255, 93, 115, 0.45);
   border-radius: 999px;
   font-size: 0.7rem;
   line-height: 1.4;
   color: var(--coral);
   white-space: nowrap;
+  transition: transform 0.18s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.th-pause.is-active {
+  background: color-mix(in srgb, var(--jelly, #e81450) 20%, transparent);
+  border-color: var(--jelly, #e81450);
+  transform: scale(1.06);
 }
 
 .th-legend {

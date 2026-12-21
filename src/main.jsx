@@ -5,6 +5,7 @@ import "./index.css";
 import "./redesign.css";
 import "./silver.css";
 import "./theme.css";
+import "./jellico.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

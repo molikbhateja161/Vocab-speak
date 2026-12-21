@@ -1,5 +1,8 @@
+import { useCallback, useMemo, useRef, useState } from "react";
 import { formatDuration } from "../lib/analyzeSpeech.js";
-import TranscriptHeatmap from "./TranscriptHeatmap.jsx";
+import { buildFallbackTimeline } from "../lib/alignTranscript.js";
+import SyncedTranscriptPlayer from "./SyncedTranscriptPlayer.jsx";
+import JellyScene from "./JellyScene.jsx";
 import { transcriptionProviders } from "../lib/transcription.js";
 import "./StatsPanel.css";
 
@@ -41,12 +44,71 @@ function VolumeSpark({ spark, sparkPauses }) {
   );
 }
 
-export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, historySaveState, coachingState, onRetryCoaching }) {
+export default function StatsPanel({
+  topic,
+  result,
+  stats,
+  onRetry,
+  onNewTopic,
+  historySaveState,
+  coachingState,
+  onRetryCoaching,
+  refineState,
+  onRefineWithWhisper,
+}) {
   const hasTranscript = result.transcript?.trim().length > 0;
   const a = stats.audio;
+  const [playbackActive, setPlaybackActive] = useState(false);
+  const playbackLevelRef = useRef(-60);
   // Short voiced regions in the waveform that no transcript words landed on.
   const leftoverCount = stats.annotated?.leftoverCount ?? 0;
   const providerLabel = transcriptionProviders.find((provider) => provider.id === result.transcriptionProvider)?.label;
+
+  const syncedTokens = useMemo(() => {
+    if (stats.annotated?.tokens?.length) return stats.annotated.tokens;
+    if (!hasTranscript) return null;
+    return buildFallbackTimeline(result.transcript, result.speechSegments, result.durationSeconds)?.tokens ?? null;
+  }, [stats.annotated, hasTranscript, result.transcript, result.speechSegments, result.durationSeconds]);
+
+  const highlights = useMemo(() => {
+    if (!hasTranscript) return null;
+    const fillerWords = [
+      ...Object.keys(stats.fillerCounts ?? {}),
+      ...Object.keys(stats.possibleFillerCounts ?? {}),
+    ];
+    const overusedWords = (stats.vocab?.overused ?? []).map((o) => o.word);
+    const keywordWords = stats.keywordsUsed ?? [];
+    if (!fillerWords.length && !overusedWords.length && !keywordWords.length) return null;
+    return { fillerWords, overusedWords, keywordWords };
+  }, [hasTranscript, stats.fillerCounts, stats.possibleFillerCounts, stats.vocab, stats.keywordsUsed]);
+
+  const refineAction = useMemo(() => {
+    if (!onRefineWithWhisper || result.transcriptionProvider === "whisper.cpp") return null;
+    if (!result.rawAudioBlob && !result.audioBlob) return null;
+    return {
+      show: true,
+      loading: refineState?.status === "loading",
+      status: refineState?.message || "",
+      error: refineState?.status === "error" ? refineState.message : "",
+      onRefine: onRefineWithWhisper,
+    };
+  }, [onRefineWithWhisper, result.transcriptionProvider, result.rawAudioBlob, result.audioBlob, refineState]);
+
+  const handlePlaybackChange = useCallback(({ sessionTime, playing }) => {
+    setPlaybackActive((prev) => (prev === playing ? prev : playing));
+    if (!playing) {
+      playbackLevelRef.current = -60;
+      return;
+    }
+    const spark = a?.spark;
+    if (spark?.length && result.durationSeconds > 0) {
+      const ratio = Math.min(Math.max(sessionTime / result.durationSeconds, 0), 1);
+      const idx = Math.min(spark.length - 1, Math.floor(ratio * spark.length));
+      playbackLevelRef.current = spark[idx];
+    } else {
+      playbackLevelRef.current = -26;
+    }
+  }, [a, result.durationSeconds]);
 
   const blocks = [];
   if (hasTranscript) {
@@ -94,7 +156,9 @@ export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, 
           </p>
           {providerLabel && <p className="stats-provider">TRANSCRIBED WITH <b>{providerLabel}</b></p>}
         </div>
-        <div className="results-stamp" aria-hidden="true"><span>V</span><small>KEEP<br />GOING</small></div>
+        <div className="results-jelly">
+          <JellyScene category={topic.category} split active={playbackActive} levelRef={playbackLevelRef} />
+        </div>
       </div>
 
       {result.transcriptionError && (
@@ -114,6 +178,20 @@ export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, 
           and try again.
         </div>
       )}
+
+      <SyncedTranscriptPlayer
+        audioBlob={result.audioBlob ?? null}
+        audioOffsetSeconds={result.audioOffsetSeconds ?? 0}
+        durationSeconds={result.durationSeconds}
+        tokens={syncedTokens}
+        fallbackTranscript={result.transcript ?? ""}
+        spark={a?.spark ?? null}
+        topicTitle={topic.title}
+        hasHeatmapVolumes={Boolean(stats.annotated?.tokens?.some((t) => t.db != null))}
+        highlights={highlights}
+        refineAction={refineAction}
+        onPlaybackChange={handlePlaybackChange}
+      />
 
       {a && (
         <div className="card card-dim audio-panel">
@@ -202,23 +280,6 @@ export default function StatsPanel({ topic, result, stats, onRetry, onNewTopic, 
           )}
         </div>
       )}
-
-      {hasTranscript && stats.annotated ? (
-        <div className="card card-dim stats-transcript">
-          <p className="label-xs filler-label">transcript · estimated volume by word</p>
-          <p className="filler-maybe">Speech recognition does not provide word timestamps. Word positions and loudness are estimated from recognition segments.</p>
-          <TranscriptHeatmap tokens={stats.annotated.tokens} />
-          <p className="th-legend">
-            <span className="th-legend-swatch" /> stronger highlight = louder ·{" "}
-            <span className="th-legend-pause">⏸</span> = pause · hover a word for its dB level
-          </p>
-        </div>
-      ) : hasTranscript ? (
-        <details className="card card-dim stats-transcript">
-          <summary>view full transcript</summary>
-          <p>{result.transcript}</p>
-        </details>
-      ) : null}
 
       {hasTranscript && (
         <section className="card card-dim coach-panel" aria-live="polite">

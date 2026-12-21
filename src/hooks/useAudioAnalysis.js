@@ -113,12 +113,16 @@ export function useAudioAnalysis() {
   const ctxRef = useRef(null);
   const rafRef = useRef(null);
   const samplesRef = useRef([]);
+  const levelRef = useRef(-60);
+  const bandsRef = useRef(new Float32Array(32));
   const generationRef = useRef(0);
 
   const teardown = useCallback(() => {
     generationRef.current += 1;
     cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
+    levelRef.current = -60;
+    bandsRef.current.fill(0);
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     ctxRef.current?.close().catch(() => {});
@@ -158,6 +162,9 @@ export function useAudioAnalysis() {
       ctx.createMediaStreamSource(stream).connect(analyser);
 
       const buf = new Float32Array(analyser.fftSize);
+      const freqBuf = typeof analyser.getByteFrequencyData === "function"
+        ? new Uint8Array(analyser.frequencyBinCount)
+        : null;
       samplesRef.current = [];
       const t0 = startTime ?? performance.now();
       const tick = () => {
@@ -167,6 +174,22 @@ export function useAudioAnalysis() {
         for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
         const rms = Math.sqrt(sum / buf.length);
         const rmsDb = 20 * Math.log10(Math.max(rms, 1e-6));
+        levelRef.current = rmsDb;
+        if (freqBuf) {
+          analyser.getByteFrequencyData(freqBuf);
+          const bands = bandsRef.current;
+          // Speech fundamentals & formants live primarily across the lowest ~96 bins.
+          const maxBin = Math.min(freqBuf.length, 96);
+          const step = Math.max(1, maxBin / bands.length);
+          for (let b = 0; b < bands.length; b++) {
+            const from = Math.floor(b * step);
+            const to = Math.min(maxBin, Math.max(from + 1, Math.floor((b + 1) * step)));
+            let acc = 0;
+            for (let k = from; k < to; k++) acc += freqBuf[k];
+            const nextVal = acc / (Math.max(1, to - from) * 255);
+            bands[b] = bands[b] * 0.45 + nextVal * 0.55;
+          }
+        }
         // Pitch only on frames loud enough to be speech — saves CPU in silence.
         const f0 = rms > 0.008 ? detectPitch(buf, ctx.sampleRate) : null;
         samplesRef.current.push({ t: (performance.now() - t0) / 1000, rmsDb, f0 });
@@ -190,5 +213,5 @@ export function useAudioAnalysis() {
     return samples;
   }, [teardown]);
 
-  return { supported, permissionDenied, start, stop };
+  return { supported, permissionDenied, start, stop, levelRef, bandsRef };
 }

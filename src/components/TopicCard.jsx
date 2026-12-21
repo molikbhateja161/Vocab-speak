@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CATEGORIES, DIFFICULTIES } from "../data/topics.js";
+import GooPill from "./GooPill.jsx";
 import "./TopicCard.css";
 
 function metaFor(t) {
@@ -40,6 +41,7 @@ export default function TopicCard({ topic, spinning, spinDisplay, justLanded, on
       </div>
 
       <div className={`topic-card ${justLanded ? "landed" : ""}`}>
+        <GooPill most={32} interactive={false} />
         {spinning ? (
           <div className="spin-reel">
             <div className="reel-window">
@@ -80,10 +82,10 @@ export default function TopicCard({ topic, spinning, spinDisplay, justLanded, on
             </div>
 
             <div className="topic-actions">
-              <button onClick={onShuffle} className="btn-ghost">
-                🎰 Spin again
+              <button onClick={onShuffle} className="btn-ghost fat">
+                <span aria-hidden="true">🎰</span> Spin again
               </button>
-              <button onClick={onStart} className="btn-primary topic-start">
+              <button onClick={onStart} className="btn-primary fat topic-start">
                 Start speaking →
               </button>
             </div>

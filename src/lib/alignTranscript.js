@@ -48,11 +48,35 @@ export function alignTranscript(segments, samples, floorDb = null, wordSpans = n
 
   if (!usableSegments.length) return null;
 
+  // Providers such as Whisper / Groq supply direct segment start & end times
+  // on the recorded audio itself (no live recognition lag), so convert those
+  // into word spans directly instead of running lag-based anchor walking.
+  const hasExplicitStarts = usableSegments.every(
+    (s) => Number.isFinite(s.startedAt) && Number.isFinite(s.endedAt) && s.endedAt > s.startedAt
+  );
+  if (hasExplicitStarts) {
+    return alignFromSpans(expandSegmentSpans(usableSegments), samples, usable);
+  }
+
+  const emitPauseBetween = (tokens, fromIdx, toIdx) => {
+    if (fromIdx === -1 || toIdx <= fromIdx) return;
+    let silence = usable[toIdx].start - usable[fromIdx].end;
+    for (let k = fromIdx + 1; k < toIdx; k++) silence -= usable[k].end - usable[k].start;
+    if (silence >= MIN_PAUSE_S) {
+      tokens.push({
+        type: "pause",
+        dur: +silence.toFixed(1),
+        start: +usable[fromIdx].end.toFixed(3),
+        end: +usable[toIdx].start.toFixed(3),
+      });
+    }
+  };
+
   // One pass of the monotonic anchor walk at a given recognition lag.
   const walk = (lagS) => {
     const tokens = [];
     const assigned = new Set(); // region indices that received transcript words
-    const segRegions = []; // region index per segment (for lag estimation)
+    const segRegions = []; // final region index per segment (for lag estimation)
     let ri = 0;
     let prevRi = -1;
     let regionCursor = usable[0].start;
@@ -67,42 +91,54 @@ export function alignTranscript(segments, samples, floorDb = null, wordSpans = n
       ) {
         ri++;
       }
-      assigned.add(ri);
       segRegions.push(ri);
 
-      // A jump to a later region with real silence in between = a pause marker.
-      // Subtract any regions skipped over in between — they contain sound
-      // (untranscribed words, leftover "um"s), so the silent gap is shorter
-      // than the distance between the two anchored regions.
-      if (prevRi !== -1 && ri > prevRi) {
-        let silence = usable[ri].start - usable[prevRi].end;
-        for (let k = prevRi + 1; k < ri; k++) silence -= usable[k].end - usable[k].start;
-        if (silence >= MIN_PAUSE_S) tokens.push({ type: "pause", dur: +silence.toFixed(1) });
-      }
+      const words = seg.text.trim().split(/\s+/).filter(Boolean);
+      const hintStart = seg.wordHints?.length ? seg.wordHints[0].at - lagS : null;
+      const intervals = [];
 
-      const region = usable[ri];
-      const words = seg.text.trim().split(/\s+/);
-      const spanStart = Math.max(regionCursor, region.start);
-      const span = region.end - spanStart;
-      const totalChars = words.reduce((a, w) => a + w.length, 0) || 1;
-
-      let cursor = spanStart;
-      words.forEach((word, wi) => {
-        const end =
-          wi === words.length - 1 ? region.end : cursor + (word.length / totalChars) * span;
-        let sum = 0;
-        let n = 0;
-        for (let i = 0; i < samples.length; i++) {
-          if (samples[i].t >= cursor && samples[i].t < end) {
-            sum += samples[i].rmsDb;
-            n++;
+      if (ri === prevRi) {
+        const region = usable[ri];
+        assigned.add(ri);
+        intervals.push({
+          idx: ri,
+          start: Math.max(regionCursor, region.start),
+          end: region.end,
+        });
+      } else {
+        for (let k = prevRi + 1; k < ri; k++) {
+          const region = usable[k];
+          const dur = region.end - region.start;
+          const overlapsHints = hintStart != null && region.end >= hintStart - 0.15;
+          if (dur > LEFTOVER_MAX_S || (overlapsHints && words.length > 1)) {
+            assigned.add(k);
+            intervals.push({ idx: k, start: region.start, end: region.end });
           }
         }
-        tokens.push({ type: "word", text: word, db: n ? +(sum / n).toFixed(1) : null });
-        cursor = end;
+        const finalRegion = usable[ri];
+        assigned.add(ri);
+        intervals.push({
+          idx: ri,
+          start: Math.max(prevRi === -1 ? 0 : (prevRi === ri ? regionCursor : 0), finalRegion.start),
+          end: finalRegion.end,
+        });
+      }
+
+      if (prevRi !== -1 && intervals[0].idx > prevRi) {
+        emitPauseBetween(tokens, prevRi, intervals[0].idx);
+      }
+
+      placeSegmentWords({
+        words,
+        intervals,
+        samples,
+        wordHints: seg.wordHints,
+        lagS,
+        tokens,
+        onGap: (fromIdx, toIdx) => emitPauseBetween(tokens, fromIdx, toIdx),
       });
 
-      regionCursor = region.end;
+      regionCursor = usable[ri].end;
       prevRi = ri;
     }
 
@@ -159,6 +195,18 @@ export function alignTranscript(segments, samples, floorDb = null, wordSpans = n
 // proportional spreading — each word's volume is sampled from its true
 // window, and pauses are true inter-word gaps. Words with null spans
 // (zero-frame mumbles) are interpolated evenly between their neighbours.
+function sampleMeanDb(samples, start, end) {
+  let sum = 0;
+  let n = 0;
+  for (let s = 0; s < samples.length; s++) {
+    if (samples[s].t >= start && samples[s].t < end) {
+      sum += samples[s].rmsDb;
+      n++;
+    }
+  }
+  return n ? +(sum / n).toFixed(1) : null;
+}
+
 function alignFromSpans(wordSpans, samples, usable) {
   const fixed = wordSpans.map((w) => (w.start != null ? w : null));
   let i = 0;
@@ -186,17 +234,20 @@ function alignFromSpans(wordSpans, samples, usable) {
   let prevEnd = null;
   for (const w of fixed) {
     if (prevEnd !== null && w.start - prevEnd >= MIN_PAUSE_S) {
-      tokens.push({ type: "pause", dur: +(w.start - prevEnd).toFixed(1) });
+      tokens.push({
+        type: "pause",
+        dur: +(w.start - prevEnd).toFixed(1),
+        start: +prevEnd.toFixed(3),
+        end: +w.start.toFixed(3),
+      });
     }
-    let sum = 0;
-    let n = 0;
-    for (let s = 0; s < samples.length; s++) {
-      if (samples[s].t >= w.start && samples[s].t < w.end) {
-        sum += samples[s].rmsDb;
-        n++;
-      }
-    }
-    tokens.push({ type: "word", text: w.word, db: n ? +(sum / n).toFixed(1) : null });
+    tokens.push({
+      type: "word",
+      text: w.word,
+      db: sampleMeanDb(samples, w.start, w.end),
+      start: +w.start.toFixed(3),
+      end: +w.end.toFixed(3),
+    });
     prevEnd = w.end;
   }
 
@@ -221,4 +272,172 @@ function alignFromSpans(wordSpans, samples, usable) {
     lagSeconds: 0, // measured timings — no recognition lag involved
     lagCalibrated: true,
   };
+}
+
+function placeSegmentWords({ words, intervals, samples, wordHints, lagS, tokens, onGap }) {
+  if (!words.length || !intervals.length) return;
+
+  // Build cumulative voiced timeline across assigned intervals.
+  const cumStarts = [];
+  const cumEnds = [];
+  let totalVoiced = 0;
+  for (const iv of intervals) {
+    cumStarts.push(totalVoiced);
+    totalVoiced += Math.max(0, iv.end - iv.start);
+    cumEnds.push(totalVoiced);
+  }
+  if (totalVoiced <= 0) totalVoiced = 0.04 * words.length;
+
+  const realToVoiced = (t) => {
+    for (let m = 0; m < intervals.length; m++) {
+      const iv = intervals[m];
+      if (t <= iv.start) return cumStarts[m];
+      if (t < iv.end) return cumStarts[m] + (t - iv.start);
+    }
+    return totalVoiced;
+  };
+
+  // Pin word-count boundaries from live interim arrival hints when available,
+  // blending proportional char lengths within each pinned slice.
+  const anchors = [{ wIdx: 0, v: 0 }];
+  if (wordHints?.length && words.length > 1) {
+    for (const hint of wordHints) {
+      const wIdx = Math.min(words.length - 1, Math.max(1, hint.wordCount));
+      const prev = anchors[anchors.length - 1];
+      if (wIdx <= prev.wIdx) continue;
+      const v = realToVoiced(hint.at - lagS);
+      if (v > prev.v + 0.02 && v < totalVoiced - 0.02) {
+        anchors.push({ wIdx, v });
+      }
+    }
+  }
+  anchors.push({ wIdx: words.length, v: totalVoiced });
+
+  const voicedBounds = new Array(words.length + 1).fill(0);
+  for (let a = 0; a < anchors.length - 1; a++) {
+    const startA = anchors[a];
+    const endA = anchors[a + 1];
+    let sliceChars = 0;
+    for (let wi = startA.wIdx; wi < endA.wIdx; wi++) sliceChars += words[wi].length;
+    sliceChars = sliceChars || 1;
+    let curV = startA.v;
+    const spanV = endA.v - startA.v;
+    voicedBounds[startA.wIdx] = startA.v;
+    for (let wi = startA.wIdx; wi < endA.wIdx; wi++) {
+      curV = wi === endA.wIdx - 1 ? endA.v : curV + (words[wi].length / sliceChars) * spanV;
+      voicedBounds[wi + 1] = curV;
+    }
+  }
+
+  // Bucket words into the voiced interval containing each word's midpoint.
+  const buckets = intervals.map(() => []);
+  for (let wi = 0; wi < words.length; wi++) {
+    const mid = (voicedBounds[wi] + voicedBounds[wi + 1]) * 0.5;
+    let bi = intervals.length - 1;
+    for (let m = 0; m < intervals.length; m++) {
+      if (mid < cumEnds[m] || m === intervals.length - 1) {
+        bi = m;
+        break;
+      }
+    }
+    buckets[bi].push({
+      word: words[wi],
+      weight: Math.max(voicedBounds[wi + 1] - voicedBounds[wi], 0.01),
+    });
+  }
+
+  let prevRegionIdx = null;
+  for (let m = 0; m < intervals.length; m++) {
+    const bucket = buckets[m];
+    if (!bucket.length) continue;
+    const iv = intervals[m];
+    if (prevRegionIdx !== null && iv.idx > prevRegionIdx) {
+      onGap(prevRegionIdx, iv.idx);
+    }
+    const weightSum = bucket.reduce((acc, item) => acc + item.weight, 0) || 1;
+    const span = Math.max(0.01, iv.end - iv.start);
+    let cursor = iv.start;
+    bucket.forEach((item, bi) => {
+      const end = bi === bucket.length - 1 ? iv.end : cursor + (item.weight / weightSum) * span;
+      tokens.push({
+        type: "word",
+        text: item.word,
+        db: sampleMeanDb(samples, cursor, end),
+        start: +cursor.toFixed(3),
+        end: +end.toFixed(3),
+      });
+      cursor = end;
+    });
+    prevRegionIdx = iv.idx;
+  }
+}
+
+function distributeWords(words, start, end) {
+  const safeStart = Math.max(0, start);
+  const safeEnd = Math.max(safeStart + 0.04 * Math.max(words.length, 1), end);
+  const totalChars = words.reduce((a, w) => a + w.length, 0) || 1;
+  const span = safeEnd - safeStart;
+  const out = [];
+  let cursor = safeStart;
+  words.forEach((word, i) => {
+    const wordEnd = i === words.length - 1 ? safeEnd : cursor + (word.length / totalChars) * span;
+    out.push({ word, start: cursor, end: wordEnd });
+    cursor = wordEnd;
+  });
+  return out;
+}
+
+function expandSegmentSpans(segments, fallbackDuration = 0) {
+  const spans = [];
+  let prevEnd = 0;
+  for (const seg of segments) {
+    const words = seg.text.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    const end = Number.isFinite(seg.endedAt) && seg.endedAt > prevEnd
+      ? seg.endedAt
+      : Math.max(prevEnd + words.length * 0.35, fallbackDuration || 0);
+    const start = Number.isFinite(seg.startedAt)
+      ? Math.max(prevEnd, Math.min(seg.startedAt, end))
+      : prevEnd;
+    spans.push(...distributeWords(words, start, end));
+    prevEnd = end;
+  }
+  return spans;
+}
+
+/**
+ * Fallback timeline builder when microphone loudness samples are unavailable
+ * or contain no voiced frames above threshold, ensuring word playback sync
+ * still works using segment boundaries or total spoken duration.
+ */
+export function buildFallbackTimeline(transcript, segments, durationSeconds) {
+  const usableSegments = (segments ?? []).filter((s) => s.text?.trim());
+  const dur = Math.max(durationSeconds || 0, 0.5);
+  let spans = usableSegments.length ? expandSegmentSpans(usableSegments, dur) : [];
+  if (!spans.length) {
+    const words = (transcript ?? "").trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return null;
+    spans = distributeWords(words, 0, dur);
+  }
+  const tokens = [];
+  let prevEnd = null;
+  for (const w of spans) {
+    if (prevEnd !== null && w.start - prevEnd >= MIN_PAUSE_S) {
+      tokens.push({
+        type: "pause",
+        dur: +(w.start - prevEnd).toFixed(1),
+        start: +prevEnd.toFixed(3),
+        end: +w.start.toFixed(3),
+      });
+    }
+    tokens.push({
+      type: "word",
+      text: w.word,
+      db: null,
+      start: +w.start.toFixed(3),
+      end: +w.end.toFixed(3),
+    });
+    prevEnd = w.end;
+  }
+  return { tokens };
 }

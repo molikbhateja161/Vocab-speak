@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 export const THEME_KEY = "vocabSpeak.theme";
-const THEME_COLORS = { light: "#f6f4ec", dark: "#0f1a14" };
+const THEME_COLORS = { light: "#fff4f5", dark: "#220814" };
 
 export function readStoredTheme() {
   try {

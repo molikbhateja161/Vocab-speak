@@ -22,16 +22,31 @@ export function useSpeechRecognition() {
   const finalTextRef = useRef("");
   const interimTextRef = useRef("");
   const interimByResultRef = useRef(new Map());
+  const interimHintsRef = useRef(new Map());
   const strippedFillersRef = useRef({});
   const startedAtRef = useRef(0);
   const stopRequestedRef = useRef(false);
   const stopWaiterRef = useRef(null);
 
-  const snapshot = useCallback(() => ({
-    transcript: `${finalTextRef.current} ${interimTextRef.current}`.trim(),
-    segments: segmentsRef.current.slice(),
-    strippedFillers: { ...strippedFillersRef.current },
-  }), []);
+  const snapshot = useCallback(() => {
+    const mergedHints = [];
+    let offset = 0;
+    const entries = [...interimHintsRef.current.entries()].sort((a, b) => a[0] - b[0]);
+    for (const [idx, meta] of entries) {
+      const text = interimByResultRef.current.get(idx) ?? "";
+      const count = text.trim() ? text.trim().split(/\s+/).length : 0;
+      for (const h of meta.hints) {
+        mergedHints.push({ wordCount: offset + h.wordCount, at: h.at });
+      }
+      offset += count;
+    }
+    return {
+      transcript: `${finalTextRef.current} ${interimTextRef.current}`.trim(),
+      segments: segmentsRef.current.slice(),
+      strippedFillers: { ...strippedFillersRef.current },
+      ...(mergedHints.length ? { trailingHints: mergedHints } : {}),
+    };
+  }, []);
 
   const start = useCallback((startTime, { preserve = false } = {}) => {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -53,14 +68,17 @@ export function useSpeechRecognition() {
       finalTextRef.current = "";
       interimTextRef.current = "";
       interimByResultRef.current.clear();
+      interimHintsRef.current.clear();
       strippedFillersRef.current = {};
       setFinalTranscript("");
       setInterimTranscript("");
     } else if (interimTextRef.current) {
+      const preservedHints = snapshot().trailingHints;
       // Preserve unfinished text before a reconnect uses a new result index.
       segmentsRef.current.push({
         text: interimTextRef.current,
         endedAt: (performance.now() - startedAtRef.current) / 1000,
+        ...(preservedHints?.length ? { wordHints: preservedHints } : {}),
       });
       finalTextRef.current = segmentsRef.current.map((part) => part.text).join(" ");
       interimTextRef.current = "";
@@ -68,16 +86,20 @@ export function useSpeechRecognition() {
       setInterimTranscript("");
     }
     interimByResultRef.current.clear();
+    interimHintsRef.current.clear();
     const finalizedResults = new Set();
     setError(null);
 
     recognition.onresult = (event) => {
       if (recognitionRef.current !== recognition) return;
+      const now = Math.max(0, (performance.now() - startedAtRef.current) / 1000);
       const interim = [];
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const item = event.results[i];
         const text = item[0]?.transcript?.trim();
         if (!text) continue;
+        const wordCount = text.split(/\s+/).length;
+        const meta = interimHintsRef.current.get(i) ?? { prevCount: 0, hints: [] };
         if (item.isFinal) {
           if (finalizedResults.has(i)) continue;
           finalizedResults.add(i);
@@ -86,12 +108,20 @@ export function useSpeechRecognition() {
             diffStrippedFillers(interimByResultRef.current.get(i) ?? "", text)
           );
           interimByResultRef.current.delete(i);
+          interimHintsRef.current.delete(i);
+          if (wordCount > meta.prevCount) meta.hints.push({ wordCount, at: now });
           segmentsRef.current.push({
             text,
-            endedAt: (performance.now() - startedAtRef.current) / 1000,
+            endedAt: now,
+            ...(meta.hints.length ? { wordHints: meta.hints } : {}),
           });
         } else {
           interimByResultRef.current.set(i, text);
+          if (wordCount > meta.prevCount) {
+            meta.prevCount = wordCount;
+            meta.hints.push({ wordCount, at: now });
+            interimHintsRef.current.set(i, meta);
+          }
           interim.push(text);
         }
       }
@@ -164,25 +194,30 @@ export function useSpeechRecognition() {
     });
   }, [snapshot]);
 
-  useEffect(() => () => {
+  const cancel = useCallback(() => {
     const recognition = recognitionRef.current;
     recognitionRef.current = null;
+    setListening(false);
     try { recognition?.abort(); } catch { /* already stopped */ }
     const waiter = stopWaiterRef.current;
     stopWaiterRef.current = null;
     waiter?.();
   }, []);
 
+  useEffect(() => cancel, [cancel]);
+
   const reset = useCallback(() => {
+    cancel();
     segmentsRef.current = [];
     finalTextRef.current = "";
     interimTextRef.current = "";
     interimByResultRef.current.clear();
+    interimHintsRef.current.clear();
     strippedFillersRef.current = {};
     setFinalTranscript("");
     setInterimTranscript("");
     setError(null);
-  }, []);
+  }, [cancel]);
   const getSegments = useCallback(() => segmentsRef.current.slice(), []);
   const getStrippedFillers = useCallback(() => ({ ...strippedFillersRef.current }), []);
   const getFullTranscript = useCallback(() => snapshot().transcript, [snapshot]);
@@ -198,6 +233,7 @@ export function useSpeechRecognition() {
     prepare: () => {},
     start,
     stop,
+    cancel,
     reset,
     getSegments,
     getStrippedFillers,

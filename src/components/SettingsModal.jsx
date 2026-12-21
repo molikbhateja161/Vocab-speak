@@ -60,6 +60,7 @@ export default function SettingsModal({
         </p>
         {saved && <p className="settings-saved" role="status">API key updated for this page session.</p>}
         <div className="settings-actions">
+          <button type="button" className="btn-ghost" onClick={onClose}>Close</button>
           {(geminiApiKey || groqApiKey) && (
             <button type="button" className="btn-ghost" onClick={() => {
               setGeminiDraft("");

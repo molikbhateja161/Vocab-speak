@@ -1,27 +1,38 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Header from "./components/Header.jsx";
 import CategoryPicker from "./components/CategoryPicker.jsx";
 import TopicCard from "./components/TopicCard.jsx";
-import SnowField from "./components/SnowField.jsx";
-import SessionScreen from "./components/SessionScreen.jsx";
-import StatsPanel from "./components/StatsPanel.jsx";
+import GooPill from "./components/GooPill.jsx";
+import JellyScene from "./components/JellyScene.jsx";
+import JigglyText from "./components/JigglyText.jsx";
+import PracticeStory from "./components/PracticeStory.jsx";
+import StudioFaq from "./components/StudioFaq.jsx";
 import CustomTopicModal from "./components/CustomTopicModal.jsx";
 import AuthModal from "./components/AuthModal.jsx";
-import HistoryModal from "./components/HistoryModal.jsx";
 import SettingsModal from "./components/SettingsModal.jsx";
 import { useLocalStorage } from "./hooks/useLocalStorage.js";
 import { useAuth } from "./hooks/useAuth.js";
 import { useTheme } from "./hooks/useTheme.js";
 import { savePracticeSession, saveSessionEvaluation } from "./lib/sessionHistory.js";
+import { saveSessionAudio } from "./lib/audioStorage.js";
 import { evaluateTranscript } from "./lib/coach.js";
-import { getRandomTopic, getTopicsByFilter, TOPICS, DIFFICULTIES } from "./data/topics.js";
+import { getRandomTopic, getTopicsByFilter, TOPICS, DIFFICULTIES, CATEGORIES } from "./data/topics.js";
 import { analyzeSpeech } from "./lib/analyzeSpeech.js";
 import { analyzeVocabulary } from "./lib/analyzeVocabulary.js";
 import { analyzeAudio } from "./lib/analyzeAudio.js";
-import { alignTranscript } from "./lib/alignTranscript.js";
-import { prepareWhisper, transcriptionErrorMessage, transcriptionProviders } from "./lib/transcription.js";
+import { alignTranscript, buildFallbackTimeline } from "./lib/alignTranscript.js";
+import {
+  prepareWhisper,
+  transcribeWithWhisper,
+  transcriptionErrorMessage,
+  transcriptionProviders,
+} from "./lib/transcription.js";
 import WhisperModelStatus from "./components/WhisperModelStatus.jsx";
 import "./App.css";
+
+const SessionScreen = lazy(() => import("./components/SessionScreen.jsx"));
+const StatsPanel = lazy(() => import("./components/StatsPanel.jsx"));
+const HistoryModal = lazy(() => import("./components/HistoryModal.jsx"));
 
 // Local-calendar date as YYYY-MM-DD. (The old version used toISOString(),
 // which is UTC — the "day" flipped at UTC midnight instead of local midnight,
@@ -47,6 +58,15 @@ const LAND_TICKS = 8;
 
 // Must match the .stage-fade transition duration in App.css.
 const STAGE_FADE_MS = 250;
+const HERO_WORDS = {
+  all: "Speak",
+  personal: "Personal",
+  history: "History",
+  society: "Society",
+  tech: "Tech",
+  world: "World",
+  business: "Business",
+};
 
 export default function App() {
   const [stage, setStage] = useState("select"); // select | session | results
@@ -58,9 +78,13 @@ export default function App() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historySaveState, setHistorySaveState] = useState({ status: "" });
   const [coachingState, setCoachingState] = useState({ status: "idle" });
+  const [refineState, setRefineState] = useState({ status: "idle", message: "" });
   const stageRef = useRef(null);
+  const navigationTarget = useRef("top");
+  const previousStage = useRef("select");
   const saveRunRef = useRef(0);
   const coachRunRef = useRef(0);
+  const refineRunRef = useRef(0);
   const savedSessionRef = useRef(null);
   const { supabase, user } = useAuth();
   const [theme, toggleTheme] = useTheme();
@@ -129,6 +153,45 @@ export default function App() {
   // fade the old stage out, swap content after the fade, new stage fades in.
   const [renderedStage, setRenderedStage] = useState(stage);
   const [leaving, setLeaving] = useState(false);
+  const [booted, setBooted] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  );
+  const wantIntroRef = useRef(!booted);
+
+  useEffect(() => {
+    if (booted) return undefined;
+    const t = setTimeout(() => setBooted(true), 2400);
+    const onKey = (e) => { if (e.key === "Escape") setBooted(true); };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [booted]);
+
+  const navigateViewport = (target) => {
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const behavior = reduced ? "instant" : "smooth";
+    if (target === "deck") {
+      document.getElementById("prompt-section-title")?.scrollIntoView({ behavior, block: "start" });
+    } else if (target === "loop") {
+      document.getElementById("practice-loop")?.scrollIntoView({ behavior, block: "start" });
+    } else {
+      window.scrollTo({ top: 0, behavior: target === "smooth-top" ? behavior : "instant" });
+    }
+  };
+
+  useEffect(() => {
+    if (previousStage.current === renderedStage) return;
+    previousStage.current = renderedStage;
+    navigateViewport(navigationTarget.current);
+    navigationTarget.current = "top";
+  }, [renderedStage]);
+
+  const goHome = (target = "top") => {
+    if (renderedStage === "select" && stage === "select") navigateViewport(target);
+    else { navigationTarget.current = target; setStage("select"); }
+  };
 
   useEffect(() => {
     if (stage === renderedStage) return;
@@ -261,11 +324,10 @@ export default function App() {
     });
   };
 
-  const finishSession = (rawResult) => {
-    const result = { ...rawResult, requestId: crypto.randomUUID() };
+  const computeSessionStats = (result, sessionTopic) => {
     const stats = analyzeSpeech(result.transcript, {
       durationSeconds: result.durationSeconds,
-      keywords: topic.keywords,
+      keywords: sessionTopic.keywords,
       // "um"/"uh" recovered from interim diffs — Chrome drops them from finals.
       strippedFillers: result.strippedFillers,
     });
@@ -277,15 +339,43 @@ export default function App() {
     // transcript.
     stats.vocab = analyzeVocabulary(result.transcript, {
       segments: result.speechSegments,
-      keywords: topic.keywords,
+      keywords: sessionTopic.keywords,
       durationSeconds: result.durationSeconds,
     });
     // Transcript words aligned onto the waveform (per-word volume, pause
-    // markers, untranscribed-sound count) — null when either side is missing.
-    stats.annotated = stats.audio
-      ? alignTranscript(result.speechSegments, result.audioSamples, result.micFloorDb)
+    // markers, untranscribed-sound count). Prefer the sample-exact decoded
+    // playback waveform when available so word highlights match playback.
+    const waveformForAlign = result.playbackSamples?.length
+      ? result.playbackSamples
+      : result.audioSamples;
+    stats.annotated = waveformForAlign?.length
+      ? alignTranscript(result.speechSegments, waveformForAlign, result.micFloorDb)
       : null;
+    return stats;
+  };
+
+  const cacheRecording = (result, stats) => {
+    if (!result.audioBlob?.size) return;
+    const tokens = stats.annotated?.tokens
+      ?? buildFallbackTimeline(result.transcript, result.speechSegments, result.durationSeconds)?.tokens
+      ?? null;
+    saveSessionAudio({
+      id: result.requestId,
+      blob: result.audioBlob,
+      durationSeconds: result.durationSeconds,
+      offsetSeconds: result.audioOffsetSeconds ?? 0,
+      tokens,
+      transcript: result.transcript ?? "",
+    });
+  };
+
+  const finishSession = (rawResult) => {
+    const result = { ...rawResult, requestId: crypto.randomUUID() };
+    const stats = computeSessionStats(result, topic);
+    refineRunRef.current += 1;
+    setRefineState({ status: "idle", message: "" });
     setSessionResult({ result, stats });
+    cacheRecording(result, stats);
 
     const saveRun = ++saveRunRef.current;
     if (user && supabase) {
@@ -318,10 +408,55 @@ export default function App() {
     setStage("results");
   };
 
+  const refineWithWhisper = async () => {
+    if (!sessionResult || refineState.status === "loading") return;
+    const { result } = sessionResult;
+    const sourceBlob = result.rawAudioBlob ?? result.audioBlob;
+    if (!sourceBlob?.size) return;
+    const run = ++refineRunRef.current;
+    setRefineState({ status: "loading", message: "Loading Whisper Base…" });
+    try {
+      const whisper = await transcribeWithWhisper(sourceBlob, (message) => {
+        if (refineRunRef.current === run) setRefineState({ status: "loading", message });
+      });
+      if (refineRunRef.current !== run) return;
+      const offset = result.audioOffsetSeconds ?? 0;
+      const shiftedSegments = offset > 0
+        ? whisper.segments.map((seg) => ({
+          ...seg,
+          ...(Number.isFinite(seg.startedAt) ? { startedAt: seg.startedAt + offset } : {}),
+          endedAt: seg.endedAt + offset,
+        }))
+        : whisper.segments;
+      const updatedResult = {
+        ...result,
+        transcript: whisper.transcript,
+        speechSegments: shiftedSegments,
+        strippedFillers: {},
+        transcriptionProvider: "whisper.cpp",
+        transcriptionError: "",
+      };
+      const updatedStats = computeSessionStats(updatedResult, topic);
+      setRefineState({ status: "idle", message: "" });
+      setSessionResult({ result: updatedResult, stats: updatedStats });
+      cacheRecording(updatedResult, updatedStats);
+      runCoaching(updatedResult, topic);
+    } catch (error) {
+      if (refineRunRef.current === run) {
+        setRefineState({ status: "error", message: transcriptionErrorMessage(error) });
+      }
+    }
+  };
+
+  const heroPrompt = spinning && spinDisplay ? spinDisplay : topic;
+  const heroCategoryLabel = CATEGORIES.find((c) => c.id === heroPrompt?.category)?.label;
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${booted ? "is-booted" : "is-booting"}`}>
       <Header
-        onHome={() => setStage("select")}
+        onHome={() => goHome()}
+        onOpenDeck={() => goHome("deck")}
+        onOpenLoop={() => goHome("loop")}
         onOpenCustomTopics={() => setCustomModalOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenAccount={() => setAccountOpen(true)}
@@ -332,39 +467,79 @@ export default function App() {
         streak={lastPracticeDate === dateKey() || lastPracticeDate === yesterdayKey() ? streak : 0}
       />
 
-      {renderedStage !== "session" && <SnowField targetRef={stageRef} />}
       <div
         ref={stageRef}
         className={`stage-fade ${leaving ? "is-leaving" : "is-entering"} ${renderedStage !== "session" ? "snow-stage" : ""}`}
       >
         {renderedStage === "select" && (
-          <main className="select-stage home-stage">
-            <section className="home-hero">
-              <div className="home-hero-copy">
+          <main className="select-stage home-stage" data-category={category}>
+            <section className="home-hero hero" data-category={category}>
+              <div className="home-hero-copy say">
                 <p className="home-eyebrow"><span /> YOUR DAILY SPEAKING STUDIO</p>
-                <h1 className="select-title">
-                  Find your words.<br />
-                  <em>Make them yours.</em>
+                <h1 className="select-title" aria-label="What will you speak about?">
+                  <JigglyText text="What will you speak about?" accentStart={14} bootStagger />
                 </h1>
-                <p className="select-sub">
-                  A good conversation starts with one clear thought. Pick a prompt, speak without a script, and see what you can say.
+                <p className="select-sub sub">
+                  One prompt, no script, real momentum. Pick a topic, speak out loud, and see what you can say.
                 </p>
-                <div className="hero-facts" aria-label="Practice overview">
-                  <span><b>01</b> choose a prompt</span>
-                  <span><b>02</b> speak it out</span>
-                  <span><b>03</b> learn from the replay</span>
-                </div>
               </div>
-              <div className="hero-art" aria-hidden="true">
-                <div className="hero-orbit hero-orbit-one" />
-                <div className="hero-orbit hero-orbit-two" />
-                <div className="hero-disc">
-                  <span className="hero-disc-mark">V</span>
-                  <span className="hero-disc-caption">VOICE<br />IN MOTION</span>
-                  <span className="hero-disc-number">01</span>
+              <div className="studio-scene">
+                <span
+                  className={`scene-word ${(HERO_WORDS[category] || "Speak").length > 6 ? "scene-word-long" : ""}`}
+                  key={category}
+                  aria-hidden="true"
+                >
+                  {HERO_WORDS[category] || "Speak"}
+                </span>
+                <JellyScene
+                  category={category}
+                  picking={spinning}
+                  landed={justLanded}
+                  intro={wantIntroRef.current}
+                  onIntroDone={() => setBooted(true)}
+                />
+              </div>
+              <div className="hero-dock press">
+                <p className="scene-hint hint">Drag the jelly to stretch it — pull hard to split a piece</p>
+                <div className="scene-roles ask" aria-label="Change speaking scene">
+                  <GooPill dark />
+                  <div className="line">
+                    <label htmlFor="scene-category">Make it about</label>
+                    <select id="scene-category" value={category} onChange={(event) => handleCategory(event.target.value)}>
+                      <option value="all">Anything</option>
+                      {CATEGORIES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    className={`fat quiet hero-swap-btn ${spinning ? "is-swapping" : ""}`}
+                    onClick={() => pickTopic()}
+                    disabled={spinning}
+                    aria-label="Swap"
+                  >
+                    <span className="swap-icon" aria-hidden="true">↻</span>
+                    <span>{spinning ? "Picking…" : "Swap"}</span>
+                  </button>
+                  <button type="button" className="fat" onClick={() => topic && setStage("session")} disabled={!topic || spinning}>Speak →</button>
                 </div>
-                <span className="hero-spark hero-spark-one">✳</span>
-                <span className="hero-spark hero-spark-two">✳</span>
+                <div className="scene-prompt" aria-live="polite">
+                  <div className={`scene-prompt-pill ${spinning ? "is-picking" : ""} ${justLanded ? "is-landed" : ""}`}>
+                    <span className="scene-prompt-dot" aria-hidden="true" />
+                    <div className="scene-prompt-reel">
+                      <span
+                        className={`scene-prompt-item ${spinning ? "is-cycling" : "is-settled"}`}
+                        key={heroPrompt ? `${heroPrompt.id}-${spinning ? "spin" : "set"}` : "empty"}
+                      >
+                        {heroCategoryLabel && (
+                          <span className="scene-prompt-badge">{heroCategoryLabel}</span>
+                        )}
+                        <span className="scene-prompt-title">
+                          {heroPrompt?.title || "Finding a prompt…"}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -373,7 +548,9 @@ export default function App() {
                 <div className="section-heading">
                   <div>
                     <p className="eyebrow">THE PROMPT DECK</p>
-                    <h2 id="prompt-section-title">What’s on your mind?</h2>
+                    <h2 id="prompt-section-title" aria-label="What’s on your mind?">
+                      <JigglyText text="What’s on your mind?" />
+                    </h2>
                   </div>
                   <span className="prompt-count">{getTopicsByFilter(combinedPool, { category, difficulty }).length} prompts</span>
                 </div>
@@ -418,8 +595,10 @@ export default function App() {
                   )}
                 </section>
                 <section className="aside-card provider-card">
-                  <div className="provider-icon" aria-hidden="true">◉</div>
-                  <p className="eyebrow">TRANSCRIPTION</p>
+                  <div className="provider-head">
+                    <span className="jelly-bullet" aria-hidden="true" />
+                    <p className="eyebrow">TRANSCRIPTION</p>
+                  </div>
                   <h3>{selectedProvider.label}</h3>
                   <p className="aside-copy">
                     {selectedProvider.id === "whisper.cpp"
@@ -446,39 +625,53 @@ export default function App() {
                 </div>
               </aside>
             </div>
+            <PracticeStory />
+            <StudioFaq
+              onStart={() => topic && setStage("session")}
+              onOpenDeck={() => goHome("deck")}
+              onOpenCustomTopics={() => setCustomModalOpen(true)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onTop={() => navigateViewport("smooth-top")}
+            />
           </main>
         )}
 
         {renderedStage === "session" && (
-          <SessionScreen
-            topic={topic}
-            targetSeconds={targetSeconds}
-            onFinish={finishSession}
-            onExit={() => setStage("select")}
-            transcriptionProvider={transcriptionProvider}
-            onTranscriptionProvider={setTranscriptionProvider}
-            whisperModel={whisperModel}
-            onRetryWhisper={() => setWhisperRetry((attempt) => attempt + 1)}
-            geminiApiKey={geminiApiKey}
-            groqApiKey={groqApiKey}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
+          <Suspense fallback={<div className="stage-loading" aria-live="polite" />}>
+            <SessionScreen
+              topic={topic}
+              targetSeconds={targetSeconds}
+              onFinish={finishSession}
+              onExit={() => setStage("select")}
+              transcriptionProvider={transcriptionProvider}
+              onTranscriptionProvider={setTranscriptionProvider}
+              whisperModel={whisperModel}
+              onRetryWhisper={() => setWhisperRetry((attempt) => attempt + 1)}
+              geminiApiKey={geminiApiKey}
+              groqApiKey={groqApiKey}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+          </Suspense>
         )}
 
         {renderedStage === "results" && sessionResult && (
-          <StatsPanel
-            topic={topic}
-            result={sessionResult.result}
-            stats={sessionResult.stats}
-            historySaveState={historySaveState}
-            coachingState={coachingState}
-            onRetryCoaching={() => runCoaching(sessionResult.result, topic)}
-            onRetry={() => setStage("session")}
-            onNewTopic={() => {
-              pickTopic();
-              setStage("select");
-            }}
-          />
+          <Suspense fallback={<div className="stage-loading" aria-live="polite" />}>
+            <StatsPanel
+              topic={topic}
+              result={sessionResult.result}
+              stats={sessionResult.stats}
+              historySaveState={historySaveState}
+              coachingState={coachingState}
+              onRetryCoaching={() => runCoaching(sessionResult.result, topic)}
+              refineState={refineState}
+              onRefineWithWhisper={refineWithWhisper}
+              onRetry={() => setStage("session")}
+              onNewTopic={() => {
+                pickTopic();
+                setStage("select");
+              }}
+            />
+          </Suspense>
         )}
       </div>
 
@@ -500,7 +693,11 @@ export default function App() {
       />
 
       <AuthModal open={accountOpen} onClose={() => setAccountOpen(false)} supabase={supabase} user={user} />
-      <HistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} supabase={supabase} user={user} />
+      {historyOpen && (
+        <Suspense fallback={null}>
+          <HistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} supabase={supabase} user={user} />
+        </Suspense>
+      )}
 
     </div>
   );

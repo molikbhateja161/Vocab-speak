@@ -152,6 +152,7 @@ async function runLocalWhisper(blob) {
     transcript: segments.map((segment) => segment.text.trim()).filter(Boolean).join(" ").trim(),
     segments: segments.map((segment) => ({
       text: segment.text.trim(),
+      ...(Number.isFinite(segment.timeStart) ? { startedAt: Math.max(0, segment.timeStart / 1000) } : {}),
       endedAt: Math.max(0, segment.timeEnd / 1000),
     })).filter((segment) => segment.text),
   };
@@ -181,6 +182,7 @@ export async function transcribeWithGroq(blob, apiKey, signal) {
   const segments = Array.isArray(payload.segments)
     ? payload.segments.map((segment) => ({
       text: typeof segment.text === "string" ? segment.text.trim() : "",
+      ...(Number.isFinite(segment.start) ? { startedAt: Math.max(0, segment.start) } : {}),
       endedAt: Number.isFinite(segment.end) ? Math.max(0, segment.end) : 0,
     })).filter((segment) => segment.text)
     : [];

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import Modal from "./Modal.jsx";
+import SyncedTranscriptPlayer from "./SyncedTranscriptPlayer.jsx";
 import { deletePracticeSession, getPracticeSessions } from "../lib/sessionHistory.js";
+import { deleteSessionAudio, getCachedAudioIds, getSessionAudio } from "../lib/audioStorage.js";
 import { formatDuration } from "../lib/analyzeSpeech.js";
 import "./HistoryModal.css";
 
@@ -12,10 +14,14 @@ export default function HistoryModal({ open, onClose, supabase, user }) {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [cachedIds, setCachedIds] = useState(() => new Set());
+  const [expandedAudio, setExpandedAudio] = useState({});
 
   useEffect(() => {
     if (!open || !supabase || !user) {
       setSessions([]);
+      setCachedIds(new Set());
+      setExpandedAudio({});
       setError("");
       setLoading(false);
       return undefined;
@@ -25,17 +31,48 @@ export default function HistoryModal({ open, onClose, supabase, user }) {
     setLoading(true);
     setError("");
     getPracticeSessions(supabase)
-      .then((rows) => { if (active) setSessions(rows); })
+      .then(async (rows) => {
+        if (!active) return;
+        setSessions(rows);
+        const found = await getCachedAudioIds(rows.map((row) => row.id));
+        if (active) setCachedIds(found);
+      })
       .catch((err) => { if (active) setError(err.message || "Could not load your history."); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [open, supabase, user]);
 
+  const toggleRecording = async (id) => {
+    if (expandedAudio[id]) {
+      setExpandedAudio((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      return;
+    }
+    const cached = await getSessionAudio(id);
+    if (cached?.blob) {
+      setExpandedAudio((prev) => ({ ...prev, [id]: cached }));
+    }
+  };
+
   const removeSession = async (id) => {
     setError("");
     try {
       await deletePracticeSession(supabase, id);
+      await deleteSessionAudio(id);
       setSessions((rows) => rows.filter((row) => row.id !== id));
+      setCachedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      setExpandedAudio((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
     } catch (err) {
       setError(err.message || "Could not delete that session.");
     }
@@ -77,6 +114,32 @@ export default function HistoryModal({ open, onClose, supabase, user }) {
                 {session.metrics.wpm ?? "—"} wpm · {session.metrics.fillerTotal ?? 0} transcript fillers
                 {session.metrics.audio ? ` · ${session.metrics.audio.pauseCount} estimated pauses` : ""}
               </p>
+            )}
+            {cachedIds.has(session.id) && (
+              <div className="history-audio-row">
+                <button
+                  type="button"
+                  className="history-listen-btn"
+                  onClick={() => toggleRecording(session.id)}
+                >
+                  {expandedAudio[session.id] ? "Hide recording" : "▶ Listen to recording"}
+                </button>
+              </div>
+            )}
+            {expandedAudio[session.id] && (
+              <div className="history-player-wrap">
+                <SyncedTranscriptPlayer
+                  audioBlob={expandedAudio[session.id].blob}
+                  audioOffsetSeconds={expandedAudio[session.id].offsetSeconds ?? 0}
+                  durationSeconds={expandedAudio[session.id].durationSeconds ?? session.duration_seconds}
+                  tokens={expandedAudio[session.id].tokens}
+                  fallbackTranscript={session.transcript}
+                  spark={session.metrics?.audio?.spark ?? null}
+                  topicTitle={session.topic_title}
+                  hasHeatmapVolumes={Boolean(expandedAudio[session.id].tokens?.some((t) => t.db != null))}
+                  enableGlobalShortcuts={false}
+                />
+              </div>
             )}
             {session.ai_evaluation && (
               <details className="history-transcript">

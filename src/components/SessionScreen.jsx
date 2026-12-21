@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import TimerRing from "./TimerRing.jsx";
 import KeywordHelper, { REVEAL_BATCH } from "./KeywordHelper.jsx";
 import SpeechWaves from "./SpeechWaves.jsx";
+import JellyScene from "./JellyScene.jsx";
 import WhisperModelStatus from "./WhisperModelStatus.jsx";
 import { useTranscription } from "../hooks/useTranscription.js";
 import { transcriptionErrorMessage, transcriptionProviders } from "../lib/transcription.js";
 import { useAudioAnalysis, checkMic } from "../hooks/useAudioAnalysis.js";
+import { preparePlaybackAudio } from "../lib/playbackAudio.js";
 import "./SessionScreen.css";
 
 // Verdict from the pre-session mic check numbers.
@@ -239,8 +241,12 @@ export default function SessionScreen({
       : elapsed;
     const runId = sessionRunRef.current;
     speech.finishInput();
+    const rawAudioBlob = await speech.finishAudio();
     const audioSamples = audio.stop();
-    const finalSpeech = await speech.stop({ groqApiKey });
+    const [finalSpeech, playbackAudio] = await Promise.all([
+      speech.stop({ groqApiKey }),
+      rawAudioBlob ? preparePlaybackAudio(rawAudioBlob, 0) : Promise.resolve({ playbackBlob: null, duration: null, samples: null }),
+    ]);
     if (runId !== sessionRunRef.current) return;
     streamRef.current = null;
 
@@ -251,13 +257,28 @@ export default function SessionScreen({
     const joined = speechSegments.map((s) => s.text).join(" ").trim();
     const full = finalSpeech.transcript;
     const leftover = full.length > joined.length ? full.slice(joined.length).trim() : "";
-    if (leftover) speechSegments.push({ text: leftover, endedAt: durationSeconds });
+    if (leftover) {
+      speechSegments.push({
+        text: leftover,
+        endedAt: durationSeconds,
+        ...(finalSpeech.trailingHints?.length ? { wordHints: finalSpeech.trailingHints } : {}),
+      });
+    }
+
+    const audioOffsetSeconds = finalSpeech.audioOffsetSeconds ?? 0;
+    const playbackSamples = playbackAudio.samples?.length && audioOffsetSeconds > 0
+      ? playbackAudio.samples.map((s) => ({ ...s, t: +(s.t + audioOffsetSeconds).toFixed(4) }))
+      : playbackAudio.samples;
 
     onFinish({
         transcript: full,
         durationSeconds,
         keywordsRevealed: revealedCount,
         audioSamples,
+        playbackSamples,
+        audioBlob: playbackAudio.playbackBlob ?? finalSpeech.audioBlob ?? null,
+        rawAudioBlob: rawAudioBlob ?? null,
+        audioOffsetSeconds,
         speechSegments,
         strippedFillers: finalSpeech.strippedFillers,
         transcriptionProvider,
@@ -310,7 +331,11 @@ export default function SessionScreen({
 
   return (
     <main className={`session-screen ${isActive ? "is-active" : ""}`}>
-      <SpeechWaves active={isActive || starting || countdown !== null} />
+      <SpeechWaves
+        active={isActive || starting || countdown !== null}
+        levelRef={audio.levelRef}
+        bandsRef={audio.bandsRef}
+      />
       {countdown !== null && (
         <div className="countdown-overlay" role="dialog" aria-modal="true" aria-label="Get ready">
           <div className="countdown-stage">
@@ -331,6 +356,7 @@ export default function SessionScreen({
 
       <div className="session-layout">
         <section className="session-main">
+          <div className="session-jelly"><JellyScene category={topic.category} active={isActive || starting} levelRef={audio.levelRef} /></div>
           <div className="session-head">
             <p className="eyebrow">TODAY’S PROMPT</p>
             <h1 className="session-title">{topic.title}</h1>
@@ -375,8 +401,25 @@ export default function SessionScreen({
             <section className="transcript-live" aria-live="polite" aria-label="Live transcript">
               <div className="transcript-live-heading">
                 <span className={`transcript-pulse ${speech.error ? "has-error" : ""}`} />
-                <span>{speech.error ? "TRANSCRIPTION PAUSED" : speech.transcribing ? "TRANSCRIBING" : "LIVE TRANSCRIPT"}</span>
-                <span className="engine-badge">{currentProvider?.label}</span>
+                <span>
+                  {speech.error
+                    ? "TRANSCRIPTION PAUSED"
+                    : speech.transcribing
+                      ? "TRANSCRIBING"
+                      : speech.usingLivePreview
+                        ? "LIVE PREVIEW"
+                        : "LIVE TRANSCRIPT"}
+                </span>
+                {running && speech.recordingAudio && (
+                  <span className="recording-badge" title="Recording audio for synced playback">
+                    <i aria-hidden="true" /> REC
+                  </span>
+                )}
+                <span className="engine-badge">
+                  {speech.usingLivePreview && !speech.transcribing
+                    ? `Browser speech → ${currentProvider?.label}`
+                    : currentProvider?.label}
+                </span>
               </div>
               <p className="transcript-copy">
                 {speech.finalTranscript && <span className="transcript-final">{speech.finalTranscript} </span>}

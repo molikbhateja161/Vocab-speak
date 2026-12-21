@@ -16,7 +16,7 @@ Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, co
 globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
 const { renderHook, render, act, cleanup, fireEvent } = await import("@testing-library/react");
-let server, useSpeechRecognition, useAudioAnalysis, checkMic, Modal, SessionScreen, App;
+let server, useSpeechRecognition, useTranscription, useAudioAnalysis, checkMic, Modal, SessionScreen, StatsPanel, App;
 let instances = [];
 
 class Recognition {
@@ -44,9 +44,11 @@ before(async () => {
     server: { middlewareMode: true },
   });
   ({ useSpeechRecognition } = await server.ssrLoadModule("/src/hooks/useSpeechRecognition.js"));
+  ({ useTranscription } = await server.ssrLoadModule("/src/hooks/useTranscription.js"));
   ({ useAudioAnalysis, checkMic } = await server.ssrLoadModule("/src/hooks/useAudioAnalysis.js"));
   ({ default: Modal } = await server.ssrLoadModule("/src/components/Modal.jsx"));
   ({ default: SessionScreen } = await server.ssrLoadModule("/src/components/SessionScreen.jsx"));
+  ({ default: StatsPanel } = await server.ssrLoadModule("/src/components/StatsPanel.jsx"));
   ({ default: App } = await server.ssrLoadModule("/src/App.jsx"));
 });
 afterEach(() => { cleanup(); instances = []; });
@@ -78,6 +80,22 @@ test("stop resolves only after late final results and ignores duplicate finals",
   let snapshot;
   await act(async () => { snapshot = await result.current.stop(); });
   assert.equal(snapshot.transcript, "hello delayed final words");
+});
+
+test("speech recognition records incremental wordHints during live interim results", () => {
+  window.SpeechRecognition = Recognition;
+  const { result } = renderHook(() => useSpeechRecognition());
+  const startClock = performance.now() - 1000;
+  act(() => { result.current.start(startClock); });
+  const recognition = instances.at(-1);
+  act(() => { recognition.emit([{ text: "today i", final: false }]); });
+  act(() => { recognition.emit([{ text: "today i want to speak", final: false }]); });
+  act(() => { recognition.emit([{ text: "today i want to speak clearly", final: true }]); });
+  const segments = result.current.getSegments();
+  assert.equal(segments.length, 1);
+  assert.equal(segments[0].wordHints.length, 3);
+  assert.deepEqual(segments[0].wordHints.map((h) => h.wordCount), [2, 5, 6]);
+  assert.ok(segments[0].wordHints.every((h) => Number.isFinite(h.at) && h.at >= 0.9));
 });
 
 test("unexpected endings expose an actionable error without discarding text", async () => {
@@ -173,12 +191,18 @@ test("dialog exposes semantics, traps focus, closes on Escape, and restores focu
 
 test("home revamp exposes the prompt deck and direct settings access", async () => {
   const view = render(createElement(App));
-  assert.ok(view.getByRole("heading", { name: /Find your words/ }));
+  assert.ok(view.getByRole("heading", { name: /What will you speak about/ }));
   assert.ok(view.getByRole("heading", { name: /What’s on your mind/ }));
   assert.ok(view.getByRole("navigation", { name: "Main navigation" }));
   assert.ok(view.getByRole("button", { name: "My prompts" }));
   fireEvent.click(view.getByRole("button", { name: "Settings" }));
   assert.ok(view.getByRole("dialog", { name: "Settings" }));
+  const chars = view.container.querySelectorAll(".home-hero h1 .jelly-char");
+  assert.equal(chars.length, 22);
+  fireEvent.pointerEnter(chars[0]);
+  assert.ok(chars[0].classList.contains("is-boing"));
+  assert.equal(chars[0].classList.contains("is-accent"), false);
+  assert.equal(chars[chars.length - 1].classList.contains("is-accent"), true);
   view.unmount();
 });
 
@@ -280,4 +304,320 @@ test("cancelling the countdown never requests the microphone", async () => {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)); });
   assert.equal(requestedMic, false);
   assert.ok(view.getByRole("button", { name: "Start speaking" }));
+});
+
+test("hero Swap button shows picking and landed animation states", async () => {
+  const view = render(createElement(App));
+  const swapBtn = view.getByRole("button", { name: "Swap" });
+  const pill = document.querySelector(".scene-prompt-pill");
+  assert.ok(pill);
+  assert.equal(swapBtn.classList.contains("is-swapping"), false);
+  assert.equal(pill.classList.contains("is-picking"), false);
+
+  fireEvent.click(swapBtn);
+  assert.equal(swapBtn.disabled, true);
+  assert.equal(swapBtn.classList.contains("is-swapping"), true);
+  assert.ok(swapBtn.textContent.includes("Picking"));
+  assert.equal(pill.classList.contains("is-picking"), true);
+  assert.ok(document.querySelector(".scene-prompt-item.is-cycling"));
+
+  const deadline = Date.now() + 2500;
+  while (swapBtn.disabled && Date.now() < deadline) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+  }
+  assert.equal(swapBtn.disabled, false);
+  assert.equal(swapBtn.classList.contains("is-swapping"), false);
+  assert.equal(pill.classList.contains("is-picking"), false);
+  assert.equal(pill.classList.contains("is-landed"), true);
+  assert.ok(document.querySelector(".scene-prompt-item.is-settled"));
+});
+
+test("StatsPanel plays back recorded audio with word-level synced highlighting and click-to-seek", async () => {
+  const prevCreate = URL.createObjectURL;
+  const prevRevoke = URL.revokeObjectURL;
+  const prevPlay = window.HTMLMediaElement.prototype.play;
+  const prevPause = window.HTMLMediaElement.prototype.pause;
+  const createdUrls = [];
+  const revokedUrls = [];
+  URL.createObjectURL = () => {
+    const u = "blob:mock-session-audio";
+    createdUrls.push(u);
+    return u;
+  };
+  URL.revokeObjectURL = (u) => revokedUrls.push(u);
+  window.HTMLMediaElement.prototype.play = function playMock() {
+    Object.defineProperty(this, "paused", { configurable: true, value: false });
+    this.dispatchEvent(new dom.window.Event("play"));
+    return Promise.resolve();
+  };
+  window.HTMLMediaElement.prototype.pause = function pauseMock() {
+    Object.defineProperty(this, "paused", { configurable: true, value: true });
+    this.dispatchEvent(new dom.window.Event("pause"));
+  };
+
+  try {
+    const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/webm" });
+    const view = render(createElement(StatsPanel, {
+      topic: { id: "t1", title: "Daily Momentum", category: "personal" },
+      result: {
+        transcript: "hello world today",
+        durationSeconds: 6,
+        audioBlob: blob,
+        audioOffsetSeconds: 0,
+        transcriptionProvider: "browser",
+      },
+      stats: {
+        wordCount: 3,
+        wpm: 30,
+        pace: "steady",
+        fillerTotal: 0,
+        fillerRatio: 0,
+        fillerCounts: {},
+        strippedFillerTotal: 0,
+        possibleFillerTotal: 0,
+        possibleFillerCounts: {},
+        keywordsUsed: [],
+        keywordsTotal: 8,
+        audio: {
+          pauseCount: 1,
+          longestPause: 1.2,
+          silencePct: 20,
+          volumeLabel: "moderate",
+          meanDb: -22,
+          pitch: null,
+          spark: [-40, -20, -22, -50, -18],
+          sparkPauses: [0.5],
+          tips: [],
+        },
+        vocab: { uniqueCount: 3, wordCount: 3, diversityLabel: "clear", ttr: 1, overused: [], kwTiming: [] },
+        annotated: {
+          tokens: [
+            { type: "word", text: "hello", db: -20, start: 0.5, end: 1.5 },
+            { type: "word", text: "world", db: -18, start: 1.5, end: 2.5 },
+            { type: "pause", dur: 1.0, start: 2.5, end: 3.5 },
+            { type: "word", text: "today", db: -16, start: 3.5, end: 4.8 },
+          ],
+          leftoverCount: 0,
+        },
+      },
+      onRetry() {},
+      onNewTopic() {},
+    }));
+
+    assert.equal(createdUrls.length, 1);
+    const audioEl = document.querySelector("audio");
+    assert.ok(audioEl);
+    assert.equal(audioEl.getAttribute("src"), "blob:mock-session-audio");
+
+    const playBtn = view.getByRole("button", { name: "Play recording" });
+    const speedBtn = view.getByRole("button", { name: "Playback speed 1x" });
+    const slider = view.getByRole("slider", { name: "Recording playback timeline" });
+    assert.ok(slider);
+
+    fireEvent.click(speedBtn);
+    assert.ok(view.getByRole("button", { name: "Playback speed 1.25x" }));
+
+    fireEvent.click(playBtn);
+    assert.ok(view.getByRole("button", { name: "Pause recording" }));
+
+    let currentTimeVal = 1.8;
+    Object.defineProperty(audioEl, "currentTime", {
+      configurable: true,
+      get: () => currentTimeVal,
+      set: (v) => { currentTimeVal = v; },
+    });
+    fireEvent(audioEl, new dom.window.Event("timeupdate"));
+
+    const worldBtn = view.getByRole("button", { name: "world" });
+    assert.equal(worldBtn.getAttribute("aria-current"), "time");
+    assert.equal(worldBtn.classList.contains("is-active"), true);
+
+    const todayBtn = view.getByRole("button", { name: "today" });
+    fireEvent.click(todayBtn);
+    assert.equal(currentTimeVal, 3.5);
+    assert.equal(todayBtn.getAttribute("aria-current"), "time");
+    assert.equal(worldBtn.classList.contains("is-active"), false);
+
+    view.unmount();
+    assert.deepEqual(revokedUrls, ["blob:mock-session-audio"]);
+  } finally {
+    URL.createObjectURL = prevCreate;
+    URL.revokeObjectURL = prevRevoke;
+    window.HTMLMediaElement.prototype.play = prevPlay;
+    window.HTMLMediaElement.prototype.pause = prevPause;
+  }
+});
+
+test("StatsPanel supports insight filter chips, keyboard shortcuts, and Whisper refine action", async () => {
+  const prevCreate = URL.createObjectURL;
+  const prevRevoke = URL.revokeObjectURL;
+  const prevPlay = window.HTMLMediaElement.prototype.play;
+  const prevPause = window.HTMLMediaElement.prototype.pause;
+  URL.createObjectURL = () => "blob:mock-session-audio-2";
+  URL.revokeObjectURL = () => {};
+  window.HTMLMediaElement.prototype.play = function playMock() {
+    Object.defineProperty(this, "paused", { configurable: true, value: false });
+    this.dispatchEvent(new dom.window.Event("play"));
+    return Promise.resolve();
+  };
+  window.HTMLMediaElement.prototype.pause = function pauseMock() {
+    Object.defineProperty(this, "paused", { configurable: true, value: true });
+    this.dispatchEvent(new dom.window.Event("pause"));
+  };
+
+  try {
+    let refined = 0;
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" });
+    const view = render(createElement(StatsPanel, {
+      topic: { id: "t2", title: "Focus", category: "personal" },
+      result: {
+        transcript: "um momentum focus",
+        durationSeconds: 5,
+        audioBlob: blob,
+        rawAudioBlob: blob,
+        audioOffsetSeconds: 0,
+        transcriptionProvider: "browser",
+      },
+      stats: {
+        wordCount: 3,
+        wpm: 36,
+        pace: "steady",
+        fillerTotal: 1,
+        fillerRatio: 33,
+        fillerCounts: { um: 1 },
+        strippedFillerTotal: 0,
+        possibleFillerTotal: 0,
+        possibleFillerCounts: {},
+        keywordsUsed: ["focus"],
+        keywordsTotal: 8,
+        audio: null,
+        vocab: {
+          uniqueCount: 3,
+          wordCount: 3,
+          diversityLabel: "clear",
+          ttr: 1,
+          overused: [{ word: "momentum", count: 4 }],
+          kwTiming: [],
+        },
+        annotated: {
+          tokens: [
+            { type: "word", text: "um", db: -24, start: 0.4, end: 0.9 },
+            { type: "word", text: "momentum", db: -20, start: 0.9, end: 1.8 },
+            { type: "word", text: "focus", db: -18, start: 1.8, end: 2.6 },
+          ],
+          leftoverCount: 0,
+        },
+      },
+      onRefineWithWhisper: () => { refined += 1; },
+      onRetry() {},
+      onNewTopic() {},
+    }));
+
+    const fillerChip = view.getByRole("button", { name: "Fillers (1)" });
+    fireEvent.click(fillerChip);
+    const umWord = view.getByRole("button", { name: "um" });
+    const focusWord = view.getByRole("button", { name: "focus" });
+    assert.equal(umWord.classList.contains("is-matched"), true);
+    assert.equal(focusWord.classList.contains("is-dimmed"), true);
+
+    const refineBtn = view.getByRole("button", { name: /Refine with Whisper/ });
+    fireEvent.click(refineBtn);
+    assert.equal(refined, 1);
+
+    const audioEl = document.querySelector("audio");
+    let currentTimeVal = 0;
+    Object.defineProperty(audioEl, "currentTime", {
+      configurable: true,
+      get: () => currentTimeVal,
+      set: (v) => { currentTimeVal = v; },
+    });
+    document.body.focus();
+    fireEvent.keyDown(window, { code: "Space", key: " " });
+    assert.ok(view.getByRole("button", { name: "Pause recording" }));
+    fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
+    assert.equal(currentTimeVal, 0.4);
+  } finally {
+    URL.createObjectURL = prevCreate;
+    URL.revokeObjectURL = prevRevoke;
+    window.HTMLMediaElement.prototype.play = prevPlay;
+    window.HTMLMediaElement.prototype.pause = prevPause;
+  }
+});
+
+test("after-session providers show browser live preview and finalize with the selected model", async () => {
+  window.SpeechRecognition = Recognition;
+  const prevRecorder = globalThis.MediaRecorder;
+  const prevFetch = globalThis.fetch;
+
+  class MockMediaRecorder {
+    static isTypeSupported() { return true; }
+    constructor() {
+      this.state = "inactive";
+      this.mimeType = "audio/webm";
+      this.listeners = new Map();
+    }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    emit(type, payload = {}) {
+      for (const fn of this.listeners.get(type) ?? []) fn(payload);
+    }
+    start() { this.state = "recording"; }
+    stop() {
+      if (this.state === "inactive") return;
+      this.state = "inactive";
+      const chunk = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "audio/webm" });
+      this.emit("dataavailable", { data: chunk });
+      this.emit("stop");
+    }
+  }
+
+  let groqCalled = 0;
+  globalThis.MediaRecorder = MockMediaRecorder;
+  globalThis.fetch = async (url) => {
+    if (String(url) === "/api/transcribe-groq") {
+      groqCalled += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          text: "Refined by Groq Whisper.",
+          segments: [{ start: 0.2, end: 1.8, text: "Refined by Groq Whisper." }],
+        }),
+      };
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+
+  try {
+    const { result } = renderHook(() => useTranscription());
+    await act(async () => {
+      await result.current.start("groq-whisper", { stream: {}, startTime: performance.now() });
+    });
+    assert.equal(result.current.usingLivePreview, true);
+
+    act(() => {
+      instances.at(-1).emit([{ text: "browser live caption", final: false }]);
+    });
+    assert.equal(result.current.interimTranscript, "browser live caption");
+    assert.equal(result.current.fullTranscript, "browser live caption");
+
+    let finished;
+    await act(async () => {
+      result.current.finishInput();
+      finished = await result.current.stop();
+    });
+    assert.equal(groqCalled, 1);
+    assert.equal(result.current.usingLivePreview, false);
+    assert.equal(finished.transcript, "Refined by Groq Whisper.");
+    assert.equal(finished.segments[0].startedAt, 0.2);
+    assert.ok(finished.audioBlob?.size > 0);
+  } finally {
+    if (prevRecorder === undefined) delete globalThis.MediaRecorder;
+    else globalThis.MediaRecorder = prevRecorder;
+    globalThis.fetch = prevFetch;
+  }
 });

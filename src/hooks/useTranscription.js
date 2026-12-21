@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSpeechRecognition } from "./useSpeechRecognition.js";
-import { assertWhisperEnvironment, transcribeWithGroq, transcribeWithWhisper } from "../lib/transcription.js";
+import {
+  assertWhisperEnvironment,
+  transcribeWithGroq,
+  transcribeWithWhisper,
+  transcriptionProviders,
+} from "../lib/transcription.js";
 
 const LIVE_MODEL = "gemini-3.5-transcribe-live";
 
@@ -34,8 +39,18 @@ function newRecorder(stream) {
     resolveRecording(new Blob(chunks, { type: recorder.mimeType || chunks[0]?.type || "audio/webm" }));
   }, { once: true });
   recorder.addEventListener("error", () => rejectRecording(new Error("recording_failed")), { once: true });
-  recorder.start();
-  return { recorder, chunks, completed };
+  const startedAt = performance.now();
+  recorder.start(250);
+  return { recorder, chunks, completed, startedAt };
+}
+
+function tryStartRecorder(stream) {
+  if (!stream || typeof MediaRecorder === "undefined") return null;
+  try {
+    return newRecorder(stream);
+  } catch {
+    return null;
+  }
 }
 
 function resampleTo16k(samples, inputRate) {
@@ -242,13 +257,18 @@ async function connectGemini(apiKey, stream, startedAt, onText, onStatus, onErro
   };
 }
 
-function recordStop(recording) {
+function recordStop(recording, timeoutMs = 600) {
   if (!recording) return Promise.resolve(new Blob());
   const { recorder, completed } = recording;
   if (recorder.state !== "inactive") {
     try { recorder.stop(); } catch { /* already stopping */ }
   }
-  return completed;
+  return Promise.race([
+    completed,
+    new Promise((resolve) => setTimeout(() => resolve(new Blob(recording.chunks, {
+      type: recorder.mimeType || recording.chunks[0]?.type || "audio/webm",
+    })), timeoutMs)),
+  ]);
 }
 
 export function useTranscription() {
@@ -258,15 +278,31 @@ export function useTranscription() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState(null);
   const [transcribing, setTranscribing] = useState(false);
+  const [recordingAudio, setRecordingAudio] = useState(false);
+  const [usingLivePreview, setUsingLivePreview] = useState(false);
   const providerRef = useRef("browser");
   const recordingRef = useRef(null);
+  const recordedBlobRef = useRef(null);
+  const audioOffsetRef = useRef(0);
   const geminiRef = useRef(null);
+  const previewActiveRef = useRef(false);
+  const browserCancelRef = useRef(browser.cancel);
+  browserCancelRef.current = browser.cancel;
   const startControllerRef = useRef(null);
   const requestControllerRef = useRef(null);
   const generationRef = useRef(0);
   const finalTextRef = useRef("");
   const segmentsRef = useRef([]);
   const startTimeRef = useRef(0);
+
+  const stopRecorderSilently = useCallback(() => {
+    const recording = recordingRef.current;
+    recordingRef.current = null;
+    if (recording?.recorder.state === "recording") {
+      try { recording.recorder.stop(); } catch { /* already stopped */ }
+    }
+    setRecordingAudio(false);
+  }, []);
 
   const start = useCallback(async (provider, { stream, startTime, geminiApiKey, preserve = false } = {}) => {
     startControllerRef.current?.abort();
@@ -276,13 +312,33 @@ export function useTranscription() {
     generationRef.current += 1;
     providerRef.current = provider;
     startTimeRef.current = startTime ?? performance.now();
-    finalTextRef.current = "";
-    segmentsRef.current = [];
-    setFinalTranscript("");
-    setInterimTranscript("");
+    if (!preserve) {
+      finalTextRef.current = "";
+      segmentsRef.current = [];
+      recordedBlobRef.current = null;
+      audioOffsetRef.current = 0;
+      if (previewActiveRef.current) {
+        previewActiveRef.current = false;
+        browser.cancel();
+      }
+      setUsingLivePreview(false);
+      stopRecorderSilently();
+      setFinalTranscript("");
+      setInterimTranscript("");
+    }
     setError(null);
     setTranscribing(false);
     if (provider === "browser") {
+      previewActiveRef.current = false;
+      setUsingLivePreview(false);
+      if (!recordingRef.current && stream) {
+        const rec = tryStartRecorder(stream);
+        recordingRef.current = rec;
+        if (rec) {
+          audioOffsetRef.current = Math.max(0, (rec.startedAt - startTimeRef.current) / 1000);
+          setRecordingAudio(true);
+        }
+      }
       if (!browser.supported || !browser.start(startTime, { preserve })) {
         setError("recognition-start-failed");
       }
@@ -293,6 +349,8 @@ export function useTranscription() {
     const controller = new AbortController();
     startControllerRef.current = controller;
     if (provider === "gemini-live") {
+      previewActiveRef.current = false;
+      setUsingLivePreview(false);
       setStatus("Connecting to Gemini Live…");
       geminiRef.current = await connectGemini(
         geminiApiKey,
@@ -312,66 +370,148 @@ export function useTranscription() {
         },
         controller.signal
       );
+      if (!controller.signal.aborted && !recordingRef.current) {
+        const rec = tryStartRecorder(stream);
+        recordingRef.current = rec;
+        if (rec) {
+          audioOffsetRef.current = Math.max(0, (rec.startedAt - startTimeRef.current) / 1000);
+          setRecordingAudio(true);
+        }
+      }
       return;
     }
-    recordingRef.current = newRecorder(stream);
+    const rec = newRecorder(stream);
+    recordingRef.current = rec;
+    audioOffsetRef.current = Math.max(0, (rec.startedAt - startTimeRef.current) / 1000);
+    setRecordingAudio(true);
+
+    // If the selected model runs after the session (e.g. Whisper / Groq),
+    // mirror live captions via Browser speech recognition when available and
+    // run the chosen model cleanly on Finish.
+    const providerMeta = transcriptionProviders.find((p) => p.id === provider);
+    const canPreviewLive = providerMeta?.timing !== "live" && browser.supported;
+    const previewStarted = canPreviewLive ? browser.start(startTimeRef.current, { preserve: false }) : false;
+    previewActiveRef.current = previewStarted;
+    setUsingLivePreview(previewStarted);
     setStatus(provider === "whisper.cpp"
-      ? "Recording on this device; Whisper transcribes after you finish."
-      : "Recording for Groq; transcription runs after you finish.");
-  }, [browser]);
+      ? (previewStarted
+        ? "Live captions via browser speech — Whisper refines after you finish."
+        : "Recording on this device; Whisper transcribes after you finish.")
+      : (previewStarted
+        ? "Live captions via browser speech — Groq transcribes after you finish."
+        : "Recording for Groq; transcription runs after you finish."));
+  }, [browser, stopRecorderSilently]);
 
   const finishInput = useCallback(() => {
     if (providerRef.current === "gemini-live") geminiRef.current?.finishInput();
     if (recordingRef.current?.recorder.state === "recording") {
       try { recordingRef.current.recorder.stop(); } catch { /* already stopping */ }
     }
+    setRecordingAudio(false);
+  }, []);
+
+  const finishAudio = useCallback(async () => {
+    if (recordedBlobRef.current) return recordedBlobRef.current;
+    const recording = recordingRef.current;
+    recordingRef.current = null;
+    setRecordingAudio(false);
+    if (!recording) return null;
+    try {
+      const blob = await recordStop(recording);
+      recordedBlobRef.current = blob?.size ? blob : null;
+      return recordedBlobRef.current;
+    } catch {
+      recordedBlobRef.current = null;
+      return null;
+    }
   }, []);
 
   const stop = useCallback(async ({ groqApiKey } = {}) => {
     const provider = providerRef.current;
+    const audioOffsetSeconds = audioOffsetRef.current;
     if (provider === "browser") {
-      const result = await browser.stop();
+      const [result, audioBlob] = await Promise.all([
+        browser.stop(),
+        finishAudio(),
+      ]);
       setFinalTranscript(result.transcript);
-      return result;
+      return { ...result, audioBlob, audioOffsetSeconds };
     }
     if (provider === "gemini-live") {
-      const result = await geminiRef.current?.stop() || { transcript: "", segments: [], strippedFillers: {} };
+      const [result, audioBlob] = await Promise.all([
+        geminiRef.current?.stop().then((r) => r || { transcript: "", segments: [], strippedFillers: {} })
+          ?? Promise.resolve({ transcript: "", segments: [], strippedFillers: {} }),
+        finishAudio(),
+      ]);
       geminiRef.current = null;
       startControllerRef.current = null;
       setFinalTranscript(result.transcript);
       setInterimTranscript("");
-      return result;
+      return { ...result, audioBlob, audioOffsetSeconds };
     }
     setTranscribing(true);
     setStatus(provider === "whisper.cpp" ? "Preparing local transcription…" : "Sending audio to Groq…");
     const runId = generationRef.current;
     const requestController = provider === "groq-whisper" ? new AbortController() : null;
     requestControllerRef.current = requestController;
+    const wasPreviewing = previewActiveRef.current;
+    previewActiveRef.current = false;
+    const previewStopPromise = wasPreviewing ? browser.stop().catch(() => null) : Promise.resolve(null);
+    let blob = recordedBlobRef.current;
     try {
-      const blob = await recordStop(recordingRef.current);
-      recordingRef.current = null;
-      const result = provider === "whisper.cpp"
-        ? await transcribeWithWhisper(blob, (message) => {
-          if (runId === generationRef.current) setStatus(message);
-        })
-        : await transcribeWithGroq(blob, groqApiKey, requestController.signal);
-      if (runId !== generationRef.current) return result;
-      finalTextRef.current = result.transcript;
-      segmentsRef.current = result.segments;
-      setFinalTranscript(result.transcript);
+      if (!blob) blob = await finishAudio();
+      const [result, previewResult] = await Promise.all([
+        provider === "whisper.cpp"
+          ? transcribeWithWhisper(blob, (message) => {
+            if (runId === generationRef.current) setStatus(message);
+          })
+          : transcribeWithGroq(blob, groqApiKey, requestController.signal),
+        previewStopPromise,
+      ]);
+      if (runId !== generationRef.current) {
+        return { ...result, audioBlob: blob?.size ? blob : null, audioOffsetSeconds };
+      }
+      // If the primary post-session model returned nothing (or no words), preserve preview text if captured.
+      const resolvedTranscript = result.transcript?.trim()
+        ? result.transcript
+        : (previewResult?.transcript?.trim() || "");
+      const resolvedSegments = result.transcript?.trim()
+        ? result.segments
+        : (previewResult?.segments?.length ? previewResult.segments : result.segments);
+      const resolvedFillers = result.transcript?.trim()
+        ? {}
+        : (previewResult?.strippedFillers ?? {});
+      finalTextRef.current = resolvedTranscript;
+      segmentsRef.current = resolvedSegments;
+      setUsingLivePreview(false);
+      setFinalTranscript(resolvedTranscript);
       setInterimTranscript("");
       setStatus("Transcription complete.");
-      return { ...result, strippedFillers: {} };
-    } catch (err) {
-      if (runId !== generationRef.current) {
-        return { transcript: "", segments: [], strippedFillers: {}, error: "aborted" };
-      }
-      setError(err?.message || "transcription_failed");
       return {
-        transcript: "",
-        segments: [],
-        strippedFillers: {},
+        transcript: resolvedTranscript,
+        segments: resolvedSegments,
+        strippedFillers: resolvedFillers,
+        ...(previewResult?.trailingHints && !result.transcript?.trim() ? { trailingHints: previewResult.trailingHints } : {}),
+        audioBlob: blob?.size ? blob : null,
+        audioOffsetSeconds,
+      };
+    } catch (err) {
+      const previewResult = await previewStopPromise;
+      const audioBlob = blob?.size ? blob : null;
+      if (runId !== generationRef.current) {
+        return { transcript: "", segments: [], strippedFillers: {}, error: "aborted", audioBlob, audioOffsetSeconds };
+      }
+      setUsingLivePreview(false);
+      setError(err?.message || "transcription_failed");
+      const fallbackText = previewResult?.transcript?.trim() || "";
+      return {
+        transcript: fallbackText,
+        segments: fallbackText ? (previewResult.segments ?? []) : [],
+        strippedFillers: fallbackText ? (previewResult.strippedFillers ?? {}) : {},
+        ...(fallbackText && previewResult?.trailingHints ? { trailingHints: previewResult.trailingHints } : {}),
         error: err?.message || "transcription_failed",
+        audioBlob,
+        audioOffsetSeconds,
       };
     } finally {
       if (runId === generationRef.current) {
@@ -380,7 +520,7 @@ export function useTranscription() {
         startControllerRef.current = null;
       }
     }
-  }, [browser]);
+  }, [browser, finishAudio]);
 
   const cancel = useCallback(() => {
     generationRef.current += 1;
@@ -388,52 +528,66 @@ export function useTranscription() {
     startControllerRef.current = null;
     requestControllerRef.current?.abort();
     requestControllerRef.current = null;
-    const recording = recordingRef.current;
-    if (recording?.recorder.state === "recording") {
-      try { recording.recorder.stop(); } catch { /* already stopped */ }
+    recordedBlobRef.current = null;
+    audioOffsetRef.current = 0;
+    if (previewActiveRef.current) {
+      previewActiveRef.current = false;
+      browserCancelRef.current();
     }
-    recordingRef.current = null;
+    setUsingLivePreview(false);
+    stopRecorderSilently();
     geminiRef.current?.abort();
     geminiRef.current = null;
-  }, []);
+  }, [stopRecorderSilently]);
 
   const reset = useCallback(() => {
     generationRef.current += 1;
+    previewActiveRef.current = false;
+    setUsingLivePreview(false);
     browser.reset();
     finalTextRef.current = "";
     segmentsRef.current = [];
+    recordedBlobRef.current = null;
+    audioOffsetRef.current = 0;
+    stopRecorderSilently();
     setFinalTranscript("");
     setInterimTranscript("");
     setStatus("");
     setError(null);
-  }, [browser]);
+  }, [browser, stopRecorderSilently]);
 
   useEffect(() => () => {
     cancel();
   }, [cancel]);
 
+  const showPreviewText = providerRef.current === "browser" || (usingLivePreview && !transcribing);
+  const liveFinal = showPreviewText ? browser.finalTranscript : finalTranscript;
+  const liveInterim = showPreviewText ? browser.interimTranscript : interimTranscript;
+  const liveFull = showPreviewText ? browser.fullTranscript : `${finalTranscript} ${interimTranscript}`.trim();
+
   return {
     supported: browser.supported,
     listening: providerRef.current === "browser" ? browser.listening : !transcribing,
-    finalTranscript: providerRef.current === "browser" ? browser.finalTranscript : finalTranscript,
-    interimTranscript: providerRef.current === "browser" ? browser.interimTranscript : interimTranscript,
-    fullTranscript: providerRef.current === "browser"
-      ? browser.fullTranscript
-      : `${finalTranscript} ${interimTranscript}`.trim(),
+    finalTranscript: liveFinal,
+    interimTranscript: liveInterim,
+    fullTranscript: liveFull,
     error: error || (providerRef.current === "browser" ? browser.error : null),
     connectionState: providerRef.current === "browser"
       ? browser.connectionState
       : transcribing ? "transcribing" : status ? "receiving-audio" : "idle",
     status,
     transcribing,
+    recordingAudio,
+    usingLivePreview,
     prepare: browser.prepare,
     start,
     finishInput,
+    finishAudio,
     stop,
     cancel,
     reset,
-    getSegments: () => providerRef.current === "browser" ? browser.getSegments() : segmentsRef.current.slice(),
+    getSegments: () => (providerRef.current === "browser" || usingLivePreview) ? browser.getSegments() : segmentsRef.current.slice(),
     getStrippedFillers: () => providerRef.current === "browser" ? browser.getStrippedFillers() : {},
-    getFullTranscript: () => providerRef.current === "browser" ? browser.getFullTranscript() : finalTextRef.current,
+    getFullTranscript: () => (providerRef.current === "browser" || usingLivePreview) ? browser.getFullTranscript() : finalTextRef.current,
   };
 }

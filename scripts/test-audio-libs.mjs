@@ -6,7 +6,8 @@ import { createServer } from "vite";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fileURLToPath } from "node:url";
-import { alignTranscript } from "../src/lib/alignTranscript.js";
+import { alignTranscript, buildFallbackTimeline } from "../src/lib/alignTranscript.js";
+import { encodeWav, extractAudioEnvelope } from "../src/lib/playbackAudio.js";
 import { detectPitch } from "../src/lib/pitch.js";
 
 let failures = 0;
@@ -283,7 +284,7 @@ check("empty transcript → null", analyzeVocabulary("", {}) === null);
   const root = fileURLToPath(new URL("..", import.meta.url));
   const server = await createServer({ root, logLevel: "silent", server: { middlewareMode: true } });
   try {
-    const { default: TranscriptHeatmap } = await server.ssrLoadModule(
+    const { default: TranscriptHeatmap, classifyTranscriptTokens } = await server.ssrLoadModule(
       "/src/components/TranscriptHeatmap.jsx"
     );
     const html = renderToStaticMarkup(
@@ -300,9 +301,89 @@ check("empty transcript → null", analyzeVocabulary("", {}) === null);
       !html.includes("</span><span"), html.replace(/\s+/g, " ").slice(0, 140));
     check("heatmap renders words and pause pill",
       html.includes("hello") && html.includes("friend") && html.includes("1.6"));
+
+    const insight = classifyTranscriptTokens([
+      { type: "word", text: "You" },
+      { type: "word", text: "know," },
+      { type: "word", text: "focus!" },
+      { type: "word", text: "Really." },
+    ], {
+      fillerWords: ["you know"],
+      overusedWords: ["really"],
+      keywordWords: ["focus"],
+    });
+    check("classifyTranscriptTokens identifies multi-word fillers, overused, and keywords",
+      insight.fillerCount === 2 && insight.keywordCount === 1 && insight.overusedCount === 1,
+      JSON.stringify(insight));
   } finally {
     await server.close();
   }
+}
+
+// ---- word timestamps & fallback timeline for synced playback ----
+{
+  const wordTokens = heatWords;
+  check("aligned words expose monotonic start/end timestamps",
+    wordTokens.length === 5 &&
+    wordTokens.every((w) => Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start) &&
+    wordTokens[0].start >= 1 && wordTokens.at(-1).end <= 8.6,
+    JSON.stringify(wordTokens.map((w) => [w.text, w.start, w.end])));
+
+  const timedSegments = [
+    { text: "first idea", startedAt: 1.0, endedAt: 2.8 },
+    { text: "second point", startedAt: 5.5, endedAt: 8.2 },
+  ];
+  const timed = alignTranscript(timedSegments, atSamples);
+  const timedWords = timed?.tokens.filter((t) => t.type === "word") ?? [];
+  const timedPauses = timed?.tokens.filter((t) => t.type === "pause") ?? [];
+  check("timed Whisper/Groq segments use zero lag and exact segment starts",
+    timed?.lagSeconds === 0 && timedWords.length === 4 &&
+    Math.abs(timedWords[0].start - 1.0) < 0.05 &&
+    Math.abs(timedWords[2].start - 5.5) < 0.05 &&
+    timedPauses.length === 1 && Math.abs(timedPauses[0].dur - 2.7) < 0.05,
+    JSON.stringify({ lag: timed?.lagSeconds, words: timedWords.map((w) => [w.start, w.end]), pauses: timedPauses }));
+
+  const fallback = buildFallbackTimeline("hello world again", [
+    { text: "hello world", startedAt: 0.5, endedAt: 2.0 },
+    { text: "again", startedAt: 3.0, endedAt: 4.0 },
+  ], 4.5);
+  const fbWords = fallback?.tokens.filter((t) => t.type === "word") ?? [];
+  const fbPauses = fallback?.tokens.filter((t) => t.type === "pause") ?? [];
+  check("fallback timeline builds timed word and pause tokens without waveform samples",
+    fbWords.length === 3 && fbPauses.length === 1 &&
+    fbWords[0].start === 0.5 && fbWords[2].end === 4.0,
+    JSON.stringify(fallback?.tokens));
+
+  // Long single Chrome segment spanning multiple voiced phrases must spread across them
+  // rather than packing every word onto the last region.
+  const spreadAligned = alignTranscript([{
+    text: "first long sentence here and second long sentence",
+    endedAt: 8.6,
+    wordHints: [
+      { wordCount: 2, at: 2.2 },
+      { wordCount: 4, at: 3.5 },
+      { wordCount: 6, at: 6.4 },
+    ],
+  }], atSamples);
+  const spreadWords = spreadAligned?.tokens.filter((t) => t.type === "word") ?? [];
+  check("single Chrome segment spreads across all spoken voiced regions via wordHints",
+    spreadWords.length === 8 &&
+    spreadWords[0].start < 1.5 &&
+    spreadWords.at(-1).end >= 8.0 &&
+    spreadAligned.tokens.some((t) => t.type === "pause"),
+    JSON.stringify(spreadAligned?.tokens));
+
+  // WAV encoding and decoded envelope extraction
+  const pcm = new Float32Array(16000);
+  for (let i = 0; i < pcm.length; i++) pcm[i] = i < 8000 ? 0.25 * Math.sin(i * 0.1) : 0;
+  const wav = encodeWav(pcm, 16000);
+  const wavBuf = new Uint8Array(await wav.arrayBuffer());
+  const headerStr = String.fromCharCode(...wavBuf.slice(0, 4), ...wavBuf.slice(8, 12));
+  const env = extractAudioEnvelope(pcm, 16000, 0);
+  check("encodeWav builds valid RIFF/WAVE header and extractAudioEnvelope detects speech vs silence",
+    wav.type === "audio/wav" && headerStr === "RIFFWAVE" && wav.size === 44 + pcm.length * 2 &&
+    env.length === 60 && env[5].rmsDb > -25 && env[50].rmsDb < -55,
+    JSON.stringify({ type: wav.type, size: wav.size, envLen: env.length, earlyDb: env[5]?.rmsDb, lateDb: env[50]?.rmsDb }));
 }
 
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nall green");
