@@ -5,9 +5,9 @@ import "./SpeechWaves.css";
 // speaking page. Flows gently across the vertical center when idle with a
 // soft cursor ripple, and responds smoothly to microphone energy when active.
 
-const CENTER_BAND = { y: 0.5, spread: 0.095, alpha: 0.58, speed: 0.75, phase: 2.1 };
+const CENTER_BAND = { y: 0.5, spread: 0.095, alpha: 0.58, speed: 0.72, phase: 2.1 };
 const STRANDS = 20;
-const STEP = 8; // px between sampled points along each strand
+const STEP = 10; // px between sampled points along each strand
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
@@ -21,11 +21,14 @@ function sampleSpectrum(bands, pos) {
   if (!bands?.length) return 0;
   const f = clamp(pos, 0, 1) * (bands.length - 1);
   const i0 = Math.floor(f);
-  const prev = Math.max(0, i0 - 1);
-  const i1 = Math.min(bands.length - 1, i0 + 1);
+  const p2 = Math.max(0, i0 - 2);
+  const p1 = Math.max(0, i0 - 1);
+  const n1 = Math.min(bands.length - 1, i0 + 1);
+  const n2 = Math.min(bands.length - 1, i0 + 2);
   const frac = f - i0;
-  const center = bands[i0] * (1 - frac) + bands[i1] * frac;
-  return (bands[prev] + center * 2 + bands[i1]) * 0.25;
+  const center = bands[i0] * (1 - frac) + bands[n1] * frac;
+  // Wide 5-tap Gaussian-like blend keeps spectral envelopes fluid along X.
+  return (bands[p2] * 0.1 + bands[p1] * 0.22 + center * 0.36 + bands[n1] * 0.22 + bands[n2] * 0.1);
 }
 
 export default function SpeechWaves({ active = false, levelRef = null, bandsRef = null }) {
@@ -60,9 +63,12 @@ export default function SpeechWaves({ active = false, levelRef = null, bandsRef 
     let raf = 0;
     let last = 0;
     let time = 0;
+    let wavePhase = 0; // monotonically integrated phase (prevents jitter when voice changes)
+    let visPhase = 0;
     let activeMix = activeRef.current ? 1 : 0; // 0 = idle center wave, 1 = voice visualizer
     let voice = 0; // gently smoothed normalized speech energy 0..1
     let presence = 0; // fade in on mount, 0..1
+    const smoothBands = new Float32Array(32);
     const pointer = { x: -9999, y: -9999, sx: -9999, sy: -9999, power: 0, target: 0 };
 
     const resize = () => {
@@ -117,10 +123,10 @@ export default function SpeechWaves({ active = false, levelRef = null, bandsRef 
         gradient.addColorStop(i / stops, `hsl(${hue.toFixed(1)} ${dark ? 88 : 80}% ${dark ? 62 : 54}%)`);
       }
 
-      const bandsData = bandsSourceRef.current?.current;
+      const bandsData = smoothBands;
       const cy = CENTER_BAND.y * height;
       const reach = Math.max(height * CENTER_BAND.spread, 36);
-      const bandAlpha = lerp(CENTER_BAND.alpha, 0.84, visEase);
+      const bandAlpha = lerp(CENTER_BAND.alpha, 0.8, visEase);
 
       for (let s = 0; s < STRANDS; s += 1) {
         const u = s / (STRANDS - 1);
@@ -134,25 +140,24 @@ export default function SpeechWaves({ active = false, levelRef = null, bandsRef 
 
         for (let x = -STEP; x <= width + STEP; x += STEP) {
           const uX = clamp(x / Math.max(width, 1), 0, 1);
-          const t = time * CENTER_BAND.speed;
 
-          const lobe = Math.sin(x * 0.0042 - t * 0.9 + CENTER_BAND.phase);
+          const lobe = Math.sin(x * 0.0042 - time * CENTER_BAND.speed * 0.9 + CENTER_BAND.phase);
           const swell = 0.35 + 0.65 * Math.abs(lobe);
-          const chatter = 0.5 + 0.5 * Math.sin(x * 0.014 - t * 1.5 + CENTER_BAND.phase * 2);
-          const carrier = Math.sin(x * 0.01 - t * (1.3 + visEase * voice * 0.65) + off * 1.9 + CENTER_BAND.phase);
+          const chatter = 0.5 + 0.5 * Math.sin(x * 0.0088 - wavePhase * 0.85 + CENTER_BAND.phase * 2);
+          const carrier = Math.sin(x * 0.0076 - wavePhase + off * 1.65 + CENTER_BAND.phase);
 
-          let amp = reach * swell * (0.55 + 0.45 * chatter) * (1 - visEase * 0.25);
-          let extraWave = off * reach * 0.35 * lobe * (1 - visEase * 0.4);
+          let amp = reach * swell * (0.62 + 0.38 * chatter) * (1 - visEase * 0.18);
+          let extraWave = off * reach * 0.34 * lobe * (1 - visEase * 0.3);
 
           if (visEase > 0.01) {
             const centerDist = Math.abs(uX - 0.5) * 2;
-            const spec = sampleSpectrum(bandsData, centerDist * 0.85);
-            const taper = Math.pow(Math.sin(uX * Math.PI), 0.78);
-            const dynamicHeight = Math.min(height * 0.11, 78);
-            const energy = clamp(voice * 0.68 + spec * 0.36, 0, 1);
-            const ripple = Math.sin(x * 0.012 - time * (1.9 + voice * 1.4) + off * 1.7);
-            amp += visEase * energy * dynamicHeight * taper * 0.85;
-            extraWave += visEase * ripple * energy * dynamicHeight * 0.22 * taper * (0.35 + 0.65 * Math.abs(off));
+            const spec = sampleSpectrum(bandsData, centerDist * 0.82);
+            const taper = Math.pow(Math.sin(uX * Math.PI), 0.9);
+            const dynamicHeight = Math.min(height * 0.095, 68);
+            const energy = clamp(voice * 0.78 + spec * 0.24, 0, 1);
+            const rollingWave = Math.sin(x * 0.0056 - visPhase + off * 1.3);
+            amp += visEase * energy * dynamicHeight * taper * 0.88;
+            extraWave += visEase * rollingWave * energy * dynamicHeight * 0.28 * taper * (0.4 + 0.6 * Math.abs(off));
           }
 
           if (hoverStrength > 0.002) {
@@ -183,12 +188,24 @@ export default function SpeechWaves({ active = false, levelRef = null, bandsRef 
       time += still ? 0 : dt;
 
       const mixGoal = activeRef.current ? 1 : 0;
-      activeMix += (mixGoal - activeMix) * (1 - Math.exp(-dt * 3.6));
+      activeMix += (mixGoal - activeMix) * (1 - Math.exp(-dt * 2.8));
 
       const rawDb = levelSourceRef.current?.current ?? -60;
-      const targetVoice = activeRef.current ? Math.pow(clamp((rawDb + 52) / 38, 0, 1), 1.15) : 0;
-      const smoothing = targetVoice > voice ? 6.5 : 3.8;
+      const targetVoice = activeRef.current ? Math.pow(clamp((rawDb + 50) / 36, 0, 1), 1.3) : 0;
+      const smoothing = targetVoice > voice ? 3.2 : 1.7;
       voice += (targetVoice - voice) * (1 - Math.exp(-dt * smoothing));
+
+      const rawBands = bandsSourceRef.current?.current;
+      for (let i = 0; i < smoothBands.length; i += 1) {
+        const goal = activeRef.current && rawBands ? rawBands[i] || 0 : 0;
+        const rate = goal > smoothBands[i] ? 3.8 : 2.1;
+        smoothBands[i] += (goal - smoothBands[i]) * (1 - Math.exp(-dt * rate));
+      }
+
+      if (!still) {
+        wavePhase += dt * (CENTER_BAND.speed * 1.15 + activeMix * voice * 0.32);
+        visPhase += dt * (0.95 + voice * 0.42);
+      }
 
       presence += (1 - presence) * (1 - Math.exp(-dt * 1.8));
       draw(dt);

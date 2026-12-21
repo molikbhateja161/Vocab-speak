@@ -56,8 +56,6 @@ function providerHint(provider) {
   switch (provider) {
     case "whisper.cpp":
       return "Whisper Base downloads and initializes in the background before you speak, then stays cached in this browser.";
-    case "gemini-live":
-      return "Live captions are sent to Gemini as you speak. The app's server key is used by default; add a personal key in Settings to override it.";
     case "groq-whisper":
       return "Audio is sent to Groq after you finish. The app's server key is used by default; add a personal key in Settings to override it.";
     default:
@@ -74,7 +72,6 @@ export default function SessionScreen({
   onTranscriptionProvider = () => {},
   whisperModel,
   onRetryWhisper,
-  geminiApiKey,
   groqApiKey,
   supabase = null,
   onOpenSettings,
@@ -208,8 +205,6 @@ export default function SessionScreen({
       await speech.start(transcriptionProvider, {
         stream,
         startTime: t0,
-        geminiApiKey,
-        supabase,
       });
       if (runId !== sessionRunRef.current) {
         speech.cancel();
@@ -380,7 +375,7 @@ export default function SessionScreen({
                   <p className="eyebrow">CAPTIONS & TRANSCRIPTION</p>
                   <h2>Choose your listening mode</h2>
                 </div>
-                <span className="provider-number">04</span>
+                <span className="provider-number">{String(transcriptionProviders.length).padStart(2, "0")}</span>
               </div>
               <label className="sr-only" htmlFor="transcription-provider">Transcription provider</label>
               <select

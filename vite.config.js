@@ -1,7 +1,6 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import evaluateSessionHandler from "./api/evaluate-session.js";
-import liveTranscriptionTokenHandler from "./api/live-transcription-token.js";
 import transcribeGroqHandler from "./api/transcribe-groq.js";
 
 const isolationHeaders = {
@@ -79,7 +78,6 @@ function localApiRoutes(env) {
       setServerEnv("SUPABASE_SERVICE_ROLE_KEY", env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY);
       setServerEnv("GEMINI_API_KEY", env.GEMINI_API_KEY);
       setServerEnv("GEMINI_MODEL", env.GEMINI_MODEL);
-      setServerEnv("GEMINI_LIVE_MODEL", env.GEMINI_LIVE_MODEL);
       setServerEnv("GROQ_API_KEY", env.GROQ_API_KEY);
       setServerEnv("GUEST_API", env.GUEST_API ?? env.GUEST_API_ENABLED ?? env.VITE_GUEST_API);
       setServerEnv("GUEST_API_ENABLED", env.GUEST_API_ENABLED ?? env.GUEST_API ?? env.VITE_GUEST_API);
@@ -87,7 +85,6 @@ function localApiRoutes(env) {
       // Vercel Functions do not run inside Vite, so expose the same handlers
       // through local middleware during development.
       registerJsonRoute(server, "/api/evaluate-session", evaluateSessionHandler, 100_000);
-      registerJsonRoute(server, "/api/live-transcription-token", liveTranscriptionTokenHandler, 8_000);
       registerJsonRoute(server, "/api/transcribe-groq", transcribeGroqHandler, 3_800_000);
     },
   };

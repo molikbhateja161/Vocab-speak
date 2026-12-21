@@ -13,6 +13,7 @@ import SettingsModal from "./components/SettingsModal.jsx";
 import { useLocalStorage } from "./hooks/useLocalStorage.js";
 import { useAuth } from "./hooks/useAuth.js";
 import { useTheme } from "./hooks/useTheme.js";
+import { useAnimatedFavicon } from "./hooks/useAnimatedFavicon.js";
 import { savePracticeSession, saveSessionEvaluation } from "./lib/sessionHistory.js";
 import { saveSessionAudio } from "./lib/audioStorage.js";
 import { evaluateTranscript } from "./lib/coach.js";
@@ -100,7 +101,7 @@ export default function App() {
   const [transcriptionProvider, setTranscriptionProvider] = useLocalStorage(
     "speakstage.transcriptionProvider",
     "browser",
-    (value) => ["browser", "whisper.cpp", "gemini-live", "groq-whisper"].includes(value)
+    (value) => ["browser", "whisper.cpp", "groq-whisper"].includes(value)
   );
   useEffect(() => {
     try { window.localStorage.removeItem("vocabSpeak.geminiApiKey"); } catch { /* unavailable */ }
@@ -153,6 +154,7 @@ export default function App() {
   // fade the old stage out, swap content after the fade, new stage fades in.
   const [renderedStage, setRenderedStage] = useState(stage);
   const [leaving, setLeaving] = useState(false);
+  useAnimatedFavicon({ category, active: renderedStage === "session" });
   const [booted, setBooted] = useState(() =>
     typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   );
@@ -502,7 +504,7 @@ export default function App() {
               <div className="hero-dock press">
                 <p className="scene-hint hint">Drag the jelly to stretch it — pull hard to split a piece</p>
                 <div className="scene-roles ask" aria-label="Change speaking scene">
-                  <GooPill dark />
+                  <GooPill dark most={35} />
                   <div className="line">
                     <label htmlFor="scene-category">Make it about</label>
                     <div className="scene-select-chip">
@@ -636,11 +638,9 @@ export default function App() {
                   <p className="aside-copy">
                     {selectedProvider.id === "whisper.cpp"
                       ? "On-device Whisper Base, prepared in the background."
-                      : selectedProvider.id === "gemini-live"
-                        ? "Live captions through Gemini."
-                        : selectedProvider.id === "groq-whisper"
-                          ? "Fast transcription after you finish."
-                          : "Live captions from your browser’s speech service."}
+                      : selectedProvider.id === "groq-whisper"
+                        ? "Fast transcription after you finish."
+                        : "Live captions from your browser’s speech service."}
                   </p>
                   {selectedProvider.id === "whisper.cpp" && (
                     <WhisperModelStatus
@@ -680,7 +680,6 @@ export default function App() {
               onTranscriptionProvider={setTranscriptionProvider}
               whisperModel={whisperModel}
               onRetryWhisper={() => setWhisperRetry((attempt) => attempt + 1)}
-              geminiApiKey={geminiApiKey}
               groqApiKey={groqApiKey}
               supabase={supabase}
               onOpenSettings={() => setSettingsOpen(true)}

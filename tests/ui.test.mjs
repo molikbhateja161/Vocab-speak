@@ -244,7 +244,7 @@ test("session waits for permission before starting and never starts recognition 
   assert.equal(instances.length, 0);
 });
 
-test("session exposes each transcription engine and allows Gemini with the app key", async () => {
+test("session exposes each transcription engine and allows Groq with the app key", async () => {
   let requestedMic = false;
   navigator.mediaDevices = {
     getUserMedia: async () => { requestedMic = true; throw new Error("unexpected prompt"); },
@@ -254,20 +254,19 @@ test("session exposes each transcription engine and allows Gemini with the app k
     targetSeconds: 120,
     onFinish() {},
     onExit() {},
-    transcriptionProvider: "gemini-live",
+    transcriptionProvider: "groq-whisper",
     onTranscriptionProvider() {},
     countdownStepMs: 5,
   }));
 
   const selector = view.getByRole("combobox", { name: "Transcription provider" });
   assert.deepEqual([...selector.options].map((option) => option.value), [
-    "browser", "whisper.cpp", "gemini-live", "groq-whisper",
+    "browser", "whisper.cpp", "groq-whisper",
   ]);
   fireEvent.click(view.getByRole("button", { name: "Start speaking" }));
   assert.equal(requestedMic, false); // 3-2-1 countdown first
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
   assert.equal(requestedMic, true);
-  assert.equal(view.queryByText("Add a Gemini API key in Settings before using live transcription."), null);
 });
 
 test("theme switch defaults to light mode even with dark OS preference, toggles, persists, and restores", async () => {
@@ -617,117 +616,7 @@ test("after-session providers show browser live preview and finalize with the se
     assert.ok(finished.audioBlob?.size > 0);
   } finally {
     if (prevRecorder === undefined) delete globalThis.MediaRecorder;
-    else globalThis.MediaRecorder = prevRecorder;
-    globalThis.fetch = prevFetch;
-  }
-});
-
-test("Gemini Live connects over v1alpha constrained WS, decodes Blob frames, and emits transcripts", async () => {
-  const prevFetch = globalThis.fetch;
-  const prevWs = globalThis.WebSocket;
-  const prevAudioCtx = window.AudioContext;
-  const prevRecorder = globalThis.MediaRecorder;
-
-  const sentMessages = [];
-  let openedUrl = "";
-  let activeSocket;
-
-  class MockWebSocket {
-    static OPEN = 1;
-    static CLOSED = 3;
-    constructor(url) {
-      openedUrl = url;
-      this.readyState = 1;
-      this.bufferedAmount = 0;
-      this.listeners = new Map();
-      activeSocket = this;
-      setTimeout(() => this.emit("open"), 5);
-    }
-    addEventListener(type, fn) {
-      const list = this.listeners.get(type) ?? [];
-      list.push(fn);
-      this.listeners.set(type, list);
-    }
-    emit(type, payload = {}) {
-      for (const fn of this.listeners.get(type) ?? []) fn(payload);
-    }
-    send(data) {
-      sentMessages.push(JSON.parse(data));
-      if (sentMessages.length === 1) {
-        setTimeout(() => {
-          this.emit("message", { data: new Blob([JSON.stringify({ setupComplete: {} })]) });
-        }, 5);
-      }
-    }
-    close() {
-      this.readyState = 3;
-      this.emit("close", { code: 1000 });
-    }
-  }
-
-  class MockAudioContext {
-    constructor() { this.state = "running"; this.sampleRate = 16000; this.destination = {}; }
-    resume() { return Promise.resolve(); }
-    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
-    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} }; }
-    close() { return Promise.resolve(); }
-  }
-
-  globalThis.WebSocket = MockWebSocket;
-  window.AudioContext = MockAudioContext;
-  delete globalThis.MediaRecorder;
-  globalThis.fetch = async (url) => {
-    if (String(url) === "/api/live-transcription-token") {
-      return {
-        ok: true,
-        json: async () => ({ token: "auth_tokens/mock-ephemeral", model: "gemini-3.5-transcribe-live" }),
-      };
-    }
-    throw new Error(`unexpected fetch: ${url}`);
-  };
-
-  try {
-    const { result } = renderHook(() => useTranscription());
-    await act(async () => {
-      await result.current.start("gemini-live", { stream: {}, startTime: performance.now() });
-    });
-
-    assert.ok(openedUrl.includes("v1alpha.GenerativeService.BidiGenerateContentConstrained"));
-    assert.ok(openedUrl.includes("access_token=auth_tokens%2Fmock-ephemeral"));
-    assert.equal(sentMessages[0].setup.model, "models/gemini-3.5-transcribe-live");
-
-    await act(async () => {
-      activeSocket.emit("message", {
-        data: new Blob([JSON.stringify({ serverContent: { interimInputTranscription: { text: "speaking" } } })]),
-      });
-      await new Promise((r) => setTimeout(r, 10));
-    });
-    assert.equal(result.current.interimTranscript, "speaking");
-
-    await act(async () => {
-      activeSocket.emit("message", {
-        data: new Blob([JSON.stringify({
-          serverContent: { inputTranscription: { text: "speaking clearly" }, turnComplete: true },
-        })]),
-      });
-      await new Promise((r) => setTimeout(r, 10));
-    });
-    assert.equal(result.current.finalTranscript, "speaking clearly");
-
-    let stopped;
-    await act(async () => {
-      stopped = await result.current.stop();
-    });
-    assert.equal(stopped.transcript, "speaking clearly");
-    assert.equal(stopped.segments.length, 1);
-  } finally {
-    globalThis.fetch = prevFetch;
-    if (prevWs === undefined) delete globalThis.WebSocket;
-    else globalThis.WebSocket = prevWs;
-    if (prevAudioCtx === undefined) delete window.AudioContext;
-    else window.AudioContext = prevAudioCtx;
-    if (prevRecorder === undefined) delete globalThis.MediaRecorder;
-    else globalThis.MediaRecorder = prevRecorder;
+    if (prevFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = prevFetch;
   }
 });

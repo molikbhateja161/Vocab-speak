@@ -10,7 +10,7 @@ const FAQS = [
   },
   {
     q: "Which speech engine should I use?",
-    a: "Browser speech gives instant captions right away. Whisper Base runs completely on-device once cached, while Gemini Live and Groq Whisper offer higher accuracy when you want deeper transcript fidelity.",
+    a: "Browser speech gives instant captions right away. Whisper Base runs completely on-device once cached, while Groq Whisper offers higher accuracy when you want deeper transcript fidelity.",
   },
   {
     q: "Can I practice with my own topics?",
@@ -90,7 +90,7 @@ export default function StudioFaq({ onStart, onOpenDeck, onOpenCustomTopics, onO
           <button type="button" onClick={onOpenSettings}>Studio settings</button>
         </nav>
         <p>
-          <b>vocab speak</b> — a daily speaking studio · 120 curated prompts · 4 transcription engines
+          <b>vocab speak</b> — a daily speaking studio · 120 curated prompts · 3 transcription engines
         </p>
       </footer>
     </>

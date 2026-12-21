@@ -210,6 +210,5 @@ export function transcriptionErrorMessage(error) {
 export const transcriptionProviders = [
   { id: "browser", label: "Browser speech", timing: "live" },
   { id: "whisper.cpp", label: "Whisper.cpp · on-device", timing: "after session" },
-  { id: "gemini-live", label: "Gemini 3.5 · live", timing: "live" },
   { id: "groq-whisper", label: "Groq Whisper Large V3 Turbo", timing: "after session" },
 ];

@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHandler as createLiveTokenHandler } from "../api/live-transcription-token.js";
 import { createHandler as createGroqHandler } from "../api/transcribe-groq.js";
 
 function responseFor(handler, overrides = {}) {
@@ -9,7 +8,6 @@ function responseFor(handler, overrides = {}) {
     headers: {
       host: "example.test",
       origin: "https://example.test",
-      "x-gemini-api-key": "synthetic-gemini-key",
       "x-groq-api-key": "synthetic-groq-key",
     },
     body: {},
@@ -24,56 +22,6 @@ function responseFor(handler, overrides = {}) {
   };
   return handler(req, res).then(() => ({ status, body }));
 }
-
-test("Gemini Live token route checks method, origin, and caller-provided key", async () => {
-  const calls = [];
-  const handler = createLiveTokenHandler({
-    now: () => 0,
-    fetchImpl: async (url, options) => {
-      calls.push({ url, options });
-      return { ok: true, json: async () => ({ name: "auth_tokens/short-lived" }) };
-    },
-  });
-  assert.equal((await responseFor(handler, { method: "GET" })).status, 405);
-  assert.equal((await responseFor(handler, {
-    headers: { host: "example.test", origin: "https://attacker.test", "x-gemini-api-key": "synthetic" },
-  })).status, 403);
-  assert.equal((await responseFor(handler, {
-    headers: { host: "example.test", origin: "https://example.test" },
-  })).body.error, "provider_not_configured");
-
-  const result = await responseFor(handler);
-  assert.equal(result.status, 200);
-  assert.equal(result.body.token, "auth_tokens/short-lived");
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, "https://generativelanguage.googleapis.com/v1alpha/auth_tokens");
-  assert.equal(calls[0].options.headers["x-goog-api-key"], "synthetic-gemini-key");
-  const tokenConfig = JSON.parse(calls[0].options.body);
-  assert.equal(tokenConfig.uses, 1);
-  assert.equal(tokenConfig.liveConnectConstraints.model, "gemini-3.5-transcribe-live");
-  assert.deepEqual(tokenConfig.liveConnectConstraints.config.responseModalities, ["TEXT"]);
-});
-
-test("Gemini Live uses the server key by default and enforces guest quota", async () => {
-  let captured;
-  let claimed;
-  const handler = createLiveTokenHandler({
-    env: { GEMINI_API_KEY: "synthetic-server-gemini" },
-    now: () => 0,
-    claimUsage: async (params) => { claimed = params; return { status: "reserved" }; },
-    fetchImpl: async (url, options) => {
-      captured = { url, options };
-      return { ok: true, json: async () => ({ name: "auth_tokens/server-default" }) };
-    },
-  });
-  const result = await responseFor(handler, {
-    headers: { host: "example.test", origin: "https://example.test", "x-real-ip": "203.0.113.10" },
-  });
-  assert.equal(result.status, 200);
-  assert.equal(captured.options.headers["x-goog-api-key"], "synthetic-server-gemini");
-  assert.equal(claimed.provider, "gemini_live");
-  assert.equal(claimed.limit, 20);
-});
 
 test("Groq route validates requests and returns only transcript text and timestamps", async () => {
   let captured;
@@ -155,17 +103,9 @@ test("Groq route enforces a bounded audio upload and maps provider errors", asyn
 
 test("GUEST_API=false blocks unsigned-in transcription server keys while signed-in and BYO keys work", async () => {
   const env = {
-    GEMINI_API_KEY: "server-gemini",
     GROQ_API_KEY: "server-groq",
     GUEST_API: "false",
   };
-  const liveHandler = createLiveTokenHandler({
-    env,
-    verifyUser: async (req) => (req.headers.authorization === "Bearer valid"
-      ? { status: "authenticated", user: { id: "u1" } }
-      : { status: "guest", user: null }),
-    fetchImpl: async () => ({ ok: true, json: async () => ({ name: "auth_tokens/live-1" }) }),
-  });
   const groqHandler = createGroqHandler({
     env,
     verifyUser: async (req) => (req.headers.authorization === "Bearer valid"
@@ -174,12 +114,6 @@ test("GUEST_API=false blocks unsigned-in transcription server keys while signed-
     fetchImpl: async () => ({ ok: true, json: async () => ({ text: "Signed in transcript" }) }),
   });
 
-  const guestLive = await responseFor(liveHandler, {
-    headers: { host: "example.test", origin: "https://example.test" },
-  });
-  assert.equal(guestLive.status, 401);
-  assert.equal(guestLive.body.error, "guest_api_disabled");
-
   const guestGroq = await responseFor(groqHandler, {
     headers: { host: "example.test", origin: "https://example.test" },
     body: { audioBase64: "YQ==", mimeType: "audio/webm" },
@@ -187,13 +121,10 @@ test("GUEST_API=false blocks unsigned-in transcription server keys while signed-
   assert.equal(guestGroq.status, 401);
   assert.equal(guestGroq.body.error, "guest_api_disabled");
 
-  const byoLive = await responseFor(liveHandler);
-  assert.equal(byoLive.status, 200);
-
-  const authedLive = await responseFor(liveHandler, {
-    headers: { host: "example.test", origin: "https://example.test", authorization: "Bearer valid" },
+  const byoGroq = await responseFor(groqHandler, {
+    body: { audioBase64: "YQ==", mimeType: "audio/webm" },
   });
-  assert.equal(authedLive.status, 200);
+  assert.equal(byoGroq.status, 200);
 
   const authedGroq = await responseFor(groqHandler, {
     headers: { host: "example.test", origin: "https://example.test", authorization: "Bearer valid" },
@@ -204,24 +135,13 @@ test("GUEST_API=false blocks unsigned-in transcription server keys while signed-
 
 test("GUEST_API=true allows unsigned-in transcription using server keys even when Supabase guest quota is unavailable", async () => {
   const env = {
-    GEMINI_API_KEY: "server-gemini",
     GROQ_API_KEY: "server-groq",
     GUEST_API: "true",
   };
-  const liveHandler = createLiveTokenHandler({
-    env,
-    fetchImpl: async () => ({ ok: true, json: async () => ({ name: "auth_tokens/guest-live" }) }),
-  });
   const groqHandler = createGroqHandler({
     env,
     fetchImpl: async () => ({ ok: true, json: async () => ({ text: "Guest transcript" }) }),
   });
-
-  const guestLive = await responseFor(liveHandler, {
-    headers: { host: "example.test", origin: "https://example.test", "x-real-ip": "203.0.113.50" },
-  });
-  assert.equal(guestLive.status, 200);
-  assert.equal(guestLive.body.token, "auth_tokens/guest-live");
 
   const guestGroq = await responseFor(groqHandler, {
     headers: { host: "example.test", origin: "https://example.test", "x-real-ip": "203.0.113.51" },
@@ -229,21 +149,4 @@ test("GUEST_API=true allows unsigned-in transcription using server keys even whe
   });
   assert.equal(guestGroq.status, 200);
   assert.equal(guestGroq.body.text, "Guest transcript");
-});
-
-test("Gemini Live token route forwards provider error details safely", async () => {
-  const handler = createLiveTokenHandler({
-    env: { GEMINI_API_KEY: "server-gemini", GUEST_API: "true" },
-    fetchImpl: async () => ({
-      ok: false,
-      status: 403,
-      json: async () => ({ error: { message: "Model gemini-3.5-transcribe-live not enabled for project" } }),
-    }),
-  });
-  const res = await responseFor(handler, {
-    headers: { host: "example.test", origin: "https://example.test", "x-real-ip": "203.0.113.52" },
-  });
-  assert.equal(res.status, 403);
-  assert.equal(res.body.error, "model_unavailable");
-  assert.match(res.body.detail, /not enabled/);
 });

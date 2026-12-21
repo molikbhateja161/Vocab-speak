@@ -56,7 +56,7 @@ export default function SettingsModal({
           className="input"
         />
         <p className="modal-text settings-key-note">
-          The app's server-side Gemini and Groq keys are used by default. Add a personal key here to override the app key for this page session; personal keys stay in memory and clear when the page reloads or closes. Gemini is used for live transcription and feedback. Groq is used for post-session transcription. Neither personal key is saved to your account.
+          The app's server-side Gemini and Groq keys are used by default. Add a personal key here to override the app key for this page session; personal keys stay in memory and clear when the page reloads or closes. Gemini is used for coaching feedback. Groq is used for post-session transcription. Neither personal key is saved to your account.
         </p>
         {saved && <p className="settings-saved" role="status">API key updated for this page session.</p>}
         <div className="settings-actions">
