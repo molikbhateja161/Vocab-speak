@@ -139,6 +139,13 @@ export default function GooPill({ dark = false, most = Infinity, interactive = t
 
     const tick = (now) => {
       rafId = 0;
+      if (pendingScrollDelta !== 0) {
+        const sag = -pendingScrollDelta * 0.95;
+        pendingScrollDelta = 0;
+        for (let i = 0; i < count; i++) {
+          vel[i] += ny[i] * sag;
+        }
+      }
       const dtMs = lastTime ? Math.min(32, now - lastTime) : 16;
       lastTime = now;
       const steps = Math.min(4, Math.max(1, Math.round(dtMs / 8.3)));
@@ -186,8 +193,11 @@ export default function GooPill({ dark = false, most = Infinity, interactive = t
       }
     };
 
+    let pendingScrollDelta = 0;
+    let cachedRect = null;
+    const invalidateRect = () => { cachedRect = null; };
     const toLocal = (event) => {
-      const rect = host.getBoundingClientRect();
+      const rect = cachedRect || (cachedRect = host.getBoundingClientRect());
       return [
         (event.clientX - rect.left) * (width / (rect.width || 1)),
         (event.clientY - rect.top) * (height / (rect.height || 1)),
@@ -230,20 +240,29 @@ export default function GooPill({ dark = false, most = Infinity, interactive = t
 
     let lastScrollY = typeof window !== "undefined" ? window.scrollY : 0;
     const onScroll = () => {
+      cachedRect = null;
       if (!scrollSag || !count || reducedMotion()) return;
       const y = window.scrollY;
       const delta = Math.max(-120, Math.min(120, y - lastScrollY));
       lastScrollY = y;
       if (Math.abs(delta) < 1) return;
-      const sag = -delta * 0.95;
-      for (let i = 0; i < count; i++) {
-        vel[i] += ny[i] * sag;
-      }
+      pendingScrollDelta = Math.max(-120, Math.min(120, pendingScrollDelta + delta));
       wake();
     };
 
-    const ro = typeof window.ResizeObserver === "function" ? new ResizeObserver(layout) : null;
+    let layoutRaf = 0;
+    const scheduleLayout = () => {
+      cachedRect = null;
+      if (!layoutRaf) {
+        layoutRaf = requestAnimationFrame(() => {
+          layoutRaf = 0;
+          layout();
+        });
+      }
+    };
+    const ro = typeof window.ResizeObserver === "function" ? new ResizeObserver(scheduleLayout) : null;
     ro?.observe(host);
+    window.addEventListener("resize", scheduleLayout, { passive: true });
     layout();
 
     if (interactive) {
@@ -253,11 +272,18 @@ export default function GooPill({ dark = false, most = Infinity, interactive = t
     }
     if (scrollSag) {
       window.addEventListener("scroll", onScroll, { passive: true });
+    } else if (interactive) {
+      window.addEventListener("scroll", invalidateRect, { passive: true });
     }
 
     return () => {
       ro?.disconnect();
+      if (layoutRaf) cancelAnimationFrame(layoutRaf);
       if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", scheduleLayout);
+      if (!scrollSag && interactive) {
+        window.removeEventListener("scroll", invalidateRect);
+      }
       if (interactive) {
         host.removeEventListener("pointerdown", onDown);
         host.removeEventListener("pointerleave", onLeave);

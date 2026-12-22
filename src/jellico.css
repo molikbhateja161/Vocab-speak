@@ -1141,6 +1141,7 @@ html[data-theme] .scene-hint.hint {
 
 html[data-theme] .scene-roles.ask {
   position: relative;
+  z-index: 12;
   isolation: isolate;
   width: fit-content;
   min-width: min(500px, 100%);
@@ -1201,7 +1202,6 @@ html[data-theme] .scene-select-chip {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   max-width: 100%;
   min-width: 0;
   padding: 8px 14px 8px 16px;
@@ -1212,6 +1212,34 @@ html[data-theme] .scene-select-chip {
     background 0.22s ease,
     box-shadow 0.22s ease,
     transform 0.35s var(--boing);
+}
+html[data-theme] .scene-select-chip.is-open {
+  z-index: 40;
+  background: rgba(255, 244, 245, 0.22);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 244, 245, 0.45),
+    0 0 0 3px rgba(255, 244, 245, 0.14);
+}
+html[data-theme] .scene-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  outline: none;
+}
+html[data-theme] .scene-select-trigger:disabled {
+  cursor: default;
+  opacity: 0.7;
 }
 html[data-theme] .scene-select-chip:hover {
   background: rgba(255, 244, 245, 0.2);
@@ -1259,8 +1287,13 @@ html[data-theme] .scene-select-chip:focus-within .scene-select-chevron {
   opacity: 1;
   transform: translateY(1px);
 }
+html[data-theme] .scene-select-chip.is-open .scene-select-chevron {
+  opacity: 1;
+  transform: rotate(180deg);
+}
 
-html[data-theme] .scene-roles.ask select {
+html[data-theme] .scene-roles.ask select,
+html[data-theme] .scene-select-native {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1268,20 +1301,136 @@ html[data-theme] .scene-roles.ask select {
   border: 0;
   outline: 0;
   opacity: 0;
+  pointer-events: none;
   margin: 0;
   padding: 0;
+}
+
+@keyframes scene-menu-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+html[data-theme] .scene-select-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  min-width: max(100%, 212px);
+  max-width: min(290px, 86vw);
+  max-height: min(290px, 48vh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 7px;
+  list-style: none;
+  display: grid;
+  gap: 3px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--ink) 92%, var(--jelly));
+  color: var(--word);
+  border: 1px solid rgba(255, 244, 245, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 20px 44px color-mix(in srgb, var(--ink) 38%, transparent),
+    0 4px 12px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  z-index: 50;
+  transform-origin: top left;
+  animation: scene-menu-pop 0.34s var(--boing) both;
+}
+html[data-theme] .scene-select-menu.is-up {
+  top: auto;
+  bottom: calc(100% + 10px);
+  transform-origin: bottom left;
+}
+html[data-theme="dark"] .scene-select-menu {
+  background: color-mix(in srgb, var(--ink) 94%, var(--milk));
+  color: #240511;
+  border-color: rgba(36, 5, 17, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 20px 44px rgba(0, 0, 0, 0.44),
+    0 4px 12px rgba(0, 0, 0, 0.24);
+}
+html[data-theme="dark"] .scene-select-chip.is-open {
+  background: rgba(36, 5, 17, 0.16);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(36, 5, 17, 0.42),
+    0 0 0 3px rgba(36, 5, 17, 0.12);
+}
+
+html[data-theme] .scene-select-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 13px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
   color: inherit;
-  font-family: var(--body);
-  font-size: 16px;
+  font-family: var(--fat);
+  font-size: 16.5px;
+  line-height: 1.15;
+  text-align: left;
   cursor: pointer;
+  transition:
+    background-color 0.18s ease,
+    transform 0.28s var(--boing),
+    color 0.18s ease;
 }
-html[data-theme] .scene-roles.ask select option {
-  color: #57061f;
-  background: #fff4f5;
+html[data-theme] .scene-select-option:hover,
+html[data-theme] .scene-select-option:focus-visible {
+  outline: none;
+  background: rgba(255, 244, 245, 0.15);
+  transform: translateX(2px);
 }
-html[data-theme="dark"] .scene-roles.ask select option {
-  color: #ffeef3;
-  background: #2b121e;
+html[data-theme="dark"] .scene-select-option:hover,
+html[data-theme="dark"] .scene-select-option:focus-visible {
+  background: rgba(36, 5, 17, 0.1);
+}
+html[data-theme] .scene-select-option.is-selected {
+  background: rgba(255, 244, 245, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 245, 0.26);
+}
+html[data-theme="dark"] .scene-select-option.is-selected {
+  background: rgba(36, 5, 17, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(36, 5, 17, 0.18);
+}
+html[data-theme] .scene-select-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-theme] .scene-select-option-dot {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-family: var(--body);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--word);
+  background: transparent;
+  transition: background-color 0.18s ease, transform 0.28s var(--boing);
+}
+html[data-theme] .scene-select-option.is-selected .scene-select-option-dot {
+  background: var(--jelly);
+  color: #ffffff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--jelly) 50%, transparent);
+}
+html[data-theme="dark"] .scene-select-option.is-selected .scene-select-option-dot {
+  color: #240511;
 }
 
 html[data-theme] .scene-roles.ask .scene-actions {
@@ -1995,7 +2144,7 @@ html[data-theme="dark"] .practice-story[data-step="2"] {
   background: var(--jelly);
   transform-origin: top center;
   transform: scaleY(var(--story-progress, 0));
-  transition: transform 0.14s linear, background-color 0.3s ease;
+  transition: background-color 0.3s ease;
 }
 .story-steps li {
   position: relative;
@@ -2909,6 +3058,7 @@ html[data-theme] .filler-maybe {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

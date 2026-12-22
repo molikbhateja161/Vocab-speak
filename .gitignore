@@ -13,6 +13,7 @@ public/models/
 *.log
 .DS_Store
 *.md
+!/README.md
 *.docx
 *.pptx
 PROJECT_GUIDE.MD

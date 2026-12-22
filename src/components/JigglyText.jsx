@@ -33,17 +33,27 @@ export default function JigglyText({ text, accentStart = -1, bootStagger = false
   }, [text, accentStart, bootStagger]);
 
   const triggerBoing = (event) => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
     const el = event.currentTarget;
     clearTimeout(timersRef.current.get(el));
-    el.classList.remove("is-boing");
-    void el.offsetWidth;
-    el.classList.add("is-boing");
-    timersRef.current.set(
-      el,
-      setTimeout(() => {
-        if (mountedRef.current) el.classList.remove("is-boing");
-      }, 950)
-    );
+    const apply = () => {
+      if (!mountedRef.current) return;
+      el.classList.add("is-boing");
+      timersRef.current.set(
+        el,
+        setTimeout(() => {
+          if (mountedRef.current) el.classList.remove("is-boing");
+        }, 950)
+      );
+    };
+    if (el.classList.contains("is-boing")) {
+      el.classList.remove("is-boing");
+      requestAnimationFrame(apply);
+    } else {
+      apply();
+    }
   };
 
   const clearBoing = (event) => {

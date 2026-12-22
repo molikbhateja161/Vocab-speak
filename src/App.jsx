@@ -5,6 +5,7 @@ import TopicCard from "./components/TopicCard.jsx";
 import GooPill from "./components/GooPill.jsx";
 import JellyScene from "./components/JellyScene.jsx";
 import JigglyText from "./components/JigglyText.jsx";
+import SceneSelect from "./components/SceneSelect.jsx";
 import PracticeStory from "./components/PracticeStory.jsx";
 import StudioFaq from "./components/StudioFaq.jsx";
 import TechPracticePage from "./components/TechPracticePage.jsx";
@@ -242,23 +243,12 @@ export default function App() {
     setSpinning(true);
     setJustLanded(false);
 
-    // Phase 1: fast continuous spin while we resolve the final topic.
-    let stillFast = true;
-    const fastTick = () => {
-      if (!stillFast || spinRunIdRef.current !== runId) return;
-      setSpinDisplay(pool[Math.floor(Math.random() * pool.length)]);
-      spinTimeoutRef.current = setTimeout(fastTick, FAST_TICK_MS);
-    };
-    fastTick();
-
     const finalTopic = getRandomTopic(pool, {
       category: nextCategory,
       difficulty: nextDifficulty,
       excludeId: topic?.id,
     });
     if (!finalTopic) {
-      stillFast = false;
-      clearTimeout(spinTimeoutRef.current);
       setTopic(null);
       setSpinDisplay(null);
       setSpinning(false);
@@ -266,9 +256,6 @@ export default function App() {
     }
 
     if (spinRunIdRef.current !== runId) return; // a newer spin superseded this one
-
-    stillFast = false;
-    clearTimeout(spinTimeoutRef.current);
 
     // Phase 2: decelerating landing sequence ending exactly on finalTopic.
     await new Promise((resolve) => {
@@ -529,33 +516,16 @@ export default function App() {
                   <GooPill dark most={35} />
                   <div className="line">
                     <label htmlFor="scene-category">Make it about</label>
-                    <div className="scene-select-chip">
-                      <span className="scene-select-value" aria-hidden="true">
-                        {category === "all"
-                          ? "Anything"
-                          : CATEGORIES.find((c) => c.id === category)?.label || "Anything"}
-                      </span>
-                      <svg
-                        className="scene-select-chevron"
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        aria-hidden="true"
-                      >
-                        <path
-                          d="M4 6.25L8 10.25L12 6.25"
-                          stroke="currentColor"
-                          strokeWidth="2.1"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                      <select id="scene-category" value={category} onChange={(event) => handleCategory(event.target.value)}>
-                        <option value="all">Anything</option>
-                        {CATEGORIES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-                      </select>
-                    </div>
+                    <SceneSelect
+                      id="scene-category"
+                      label="Make it about"
+                      value={category}
+                      onChange={handleCategory}
+                      options={[
+                        { value: "all", label: "Anything" },
+                        ...CATEGORIES.map(({ id, label }) => ({ value: id, label })),
+                      ]}
+                    />
                   </div>
                   <div className="scene-actions">
                     <button

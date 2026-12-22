@@ -21,7 +21,6 @@ const originalRandom = Math.random;
 const originalMatchMedia = window.matchMedia;
 let server;
 let TechPracticePage;
-let FAST_TICK_MS;
 let LAND_TICKS;
 let getTechLandDelay;
 
@@ -33,7 +32,6 @@ before(async () => {
   });
   const module = await server.ssrLoadModule("/src/components/TechPracticePage.jsx");
   TechPracticePage = module.default;
-  FAST_TICK_MS = module.FAST_TICK_MS;
   LAND_TICKS = module.LAND_TICKS;
   getTechLandDelay = module.getTechLandDelay;
 });
@@ -53,8 +51,7 @@ function renderPage(onStart = () => {}, onBack = () => {}) {
   return render(createElement(TechPracticePage, { onStart, onBack }));
 }
 
-test("spin timing uses the Home fast tick and quadratic landing curve", () => {
-  assert.equal(FAST_TICK_MS, 70);
+test("spin timing uses a quadratic landing curve", () => {
   assert.equal(LAND_TICKS, 8);
   assert.equal(getTechLandDelay(0), 60);
   assert.equal(getTechLandDelay(4), 120);
@@ -130,6 +127,11 @@ test("filtered spin lands on the locked track and level and hero Speak starts th
     subtopicTitle: "open() Modes (r/a/w/x/t/b)",
     expectedConcepts: ["read and append", "write and exclusive create", "text and binary modes", "file handles"],
   });
+
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 750));
+  });
+  assert.equal(view.container.querySelector(".scene-prompt-pill.is-landed"), null);
 });
 
 test("manual track, level, topic, and subtopic choices update the hero and start payload", () => {

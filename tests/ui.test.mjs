@@ -17,7 +17,7 @@ Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, co
 globalThis.requestAnimationFrame = () => 1;
 globalThis.cancelAnimationFrame = () => {};
 const { renderHook, render, act, cleanup, fireEvent } = await import("@testing-library/react");
-let server, useSpeechRecognition, useTranscription, useAudioAnalysis, checkMic, Modal, SessionScreen, StatsPanel, App, Header, TechPracticePage, PracticeStory, stepForScrollProgress;
+let server, useSpeechRecognition, useTranscription, useAudioAnalysis, checkMic, Modal, SessionScreen, getVerifiedTrailingSuffix, StatsPanel, App, Header, TechPracticePage, PracticeStory, stepForScrollProgress;
 let instances = [];
 
 class Recognition {
@@ -48,7 +48,7 @@ before(async () => {
   ({ useTranscription } = await server.ssrLoadModule("/src/hooks/useTranscription.js"));
   ({ useAudioAnalysis, checkMic } = await server.ssrLoadModule("/src/hooks/useAudioAnalysis.js"));
   ({ default: Modal } = await server.ssrLoadModule("/src/components/Modal.jsx"));
-  ({ default: SessionScreen } = await server.ssrLoadModule("/src/components/SessionScreen.jsx"));
+  ({ default: SessionScreen, getVerifiedTrailingSuffix } = await server.ssrLoadModule("/src/components/SessionScreen.jsx"));
   ({ default: StatsPanel } = await server.ssrLoadModule("/src/components/StatsPanel.jsx"));
   ({ default: App } = await server.ssrLoadModule("/src/App.jsx"));
   ({ default: Header } = await server.ssrLoadModule("/src/components/Header.jsx"));
@@ -917,6 +917,17 @@ test("SessionScreen divides the jelly into stable cumulative keyword bubbles wit
   assert.equal(jellyBox.querySelectorAll(".jelly-split-word").length, 0);
 });
 
+test("trailing transcript suffixes survive punctuation, hyphens, and super()", () => {
+  assert.equal(getVerifiedTrailingSuffix("hello-world", "hello world again"), "again");
+  assert.equal(getVerifiedTrailingSuffix("hello world", "hello-world again"), "again");
+  assert.equal(
+    getVerifiedTrailingSuffix("Inheritance & super()", "Inheritance & super() overrides parent methods"),
+    "overrides parent methods"
+  );
+  assert.equal(getVerifiedTrailingSuffix("Hello, world!", "hello world"), "");
+  assert.equal(getVerifiedTrailingSuffix("hello brave world", "hello world again"), "");
+});
+
 test("PracticeStory advances steps across scroll progress thresholds and clicks", () => {
   assert.equal(stepForScrollProgress(0), 0);
   assert.equal(stepForScrollProgress(0.27), 0);
@@ -943,4 +954,37 @@ test("PracticeStory advances steps across scroll progress thresholds and clicks"
 
   fireEvent.click(view.getByRole("button", { name: /01\s*Choose a thought/i }));
   assert.equal(section.dataset.step, "0");
+});
+
+test("PracticeStory keyboard navigation cancels smooth-scroll locks and expiry reconciles scroll progress", async () => {
+  const previousMatchMedia = window.matchMedia;
+  const previousScrollTo = window.scrollTo;
+  window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  window.scrollTo = () => {};
+
+  try {
+    const view = render(createElement(PracticeStory));
+    const section = view.container.querySelector("#practice-loop");
+    Object.defineProperty(section, "offsetHeight", { value: 2000, configurable: true });
+    let mockTop = 0;
+    section.getBoundingClientRect = () => ({ top: mockTop, bottom: mockTop + 2000, height: 2000 });
+
+    fireEvent.click(view.getByRole("button", { name: /03\s*See the pieces/i }));
+    assert.equal(section.dataset.step, "2");
+
+    mockTop = -550;
+    fireEvent.keyDown(window, { key: "PageDown" });
+    fireEvent.scroll(window);
+    assert.equal(section.dataset.step, "1");
+
+    fireEvent.click(view.getByRole("button", { name: /03\s*See the pieces/i }));
+    assert.equal(section.dataset.step, "2");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+    });
+    assert.equal(section.dataset.step, "1");
+  } finally {
+    window.matchMedia = previousMatchMedia;
+    window.scrollTo = previousScrollTo;
+  }
 });

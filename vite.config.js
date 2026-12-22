@@ -24,7 +24,7 @@ function registerJsonRoute(server, path, handler, maxBodyBytes) {
     const declaredLength = Number(req.headers["content-length"]);
     if (Number.isFinite(declaredLength) && declaredLength > maxBodyBytes) {
       return res.status(413).json({
-        error: path === "/api/transcribe-groq" ? "audio_too_large" : "invalid_request",
+        error: path.startsWith("/api/transcribe-") ? "audio_too_large" : "invalid_request",
       });
     }
 
@@ -38,7 +38,7 @@ function registerJsonRoute(server, path, handler, maxBodyBytes) {
         rejected = true;
         chunks.length = 0;
         res.status(413).json({
-          error: path === "/api/transcribe-groq" ? "audio_too_large" : "invalid_request",
+          error: path.startsWith("/api/transcribe-") ? "audio_too_large" : "invalid_request",
         });
         return;
       }

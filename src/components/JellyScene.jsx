@@ -52,10 +52,25 @@ export default function JellyScene({
     positions.forEach((item, idx) => {
       const el = wordRefs.current[idx];
       if (!el) return;
-      el.style.left = "0px";
-      el.style.top = "0px";
-      el.style.transform = `translate3d(${item.x.toFixed(1)}px, ${item.y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${Math.max(0.35, Math.min(1, item.part || 1)).toFixed(3)})`;
-      el.style.opacity = String(Math.max(0, Math.min(1, ((item.part || 1) - 0.2) / 0.6)));
+      if (el.dataset.anchored !== "1") {
+        el.style.left = "0px";
+        el.style.top = "0px";
+        el.dataset.anchored = "1";
+      }
+      const x = Math.round(item.x * 4) / 4;
+      const y = Math.round(item.y * 4) / 4;
+      const scale = Math.round(Math.max(0.35, Math.min(1, item.part || 1)) * 100) / 100;
+      const opacity = Math.round(Math.max(0, Math.min(1, ((item.part || 1) - 0.2) / 0.6)) * 50) / 50;
+      const transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(${scale})`;
+      if (el.dataset.lastTx !== transform) {
+        el.style.transform = transform;
+        el.dataset.lastTx = transform;
+      }
+      const opStr = String(opacity);
+      if (el.dataset.lastOp !== opStr) {
+        el.style.opacity = opStr;
+        el.dataset.lastOp = opStr;
+      }
     });
   };
 
@@ -116,17 +131,30 @@ export default function JellyScene({
     themeObs?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
     let lastScrollY = typeof window !== "undefined" ? window.scrollY : 0;
+    let pendingDelta = 0;
+    let scrollRaf = 0;
+    const flushScroll = () => {
+      scrollRaf = 0;
+      const delta = Math.max(-120, Math.min(120, pendingDelta));
+      pendingDelta = 0;
+      if (Math.abs(delta) > 0.5) {
+        ctrlRef.current?.scrollDrag(delta * 0.0028);
+      }
+    };
     const onScroll = () => {
       if (!ctrlRef.current) return;
       const y = window.scrollY;
-      const delta = Math.max(-120, Math.min(120, y - lastScrollY));
+      pendingDelta += y - lastScrollY;
       lastScrollY = y;
-      ctrlRef.current.scrollDrag(delta * 0.0028);
+      if (!scrollRaf) {
+        scrollRaf = requestAnimationFrame(flushScroll);
+      }
     };
     window.addEventListener("scroll", onScroll, { passive: true });
 
     return () => {
       window.removeEventListener("scroll", onScroll);
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       themeObs?.disconnect();
       ctrlRef.current = null;
       ctrl?.destroy();
@@ -190,7 +218,7 @@ export default function JellyScene({
             const flavour = ["strawberry", "blueberry", "grape", "mint", "orange", "strawberry"][idx % 6];
             return (
               <span
-                key={word}
+                key={`${word}-${idx}`}
                 ref={(el) => { wordRefs.current[idx] = el; }}
                 className={`jelly-split-word is-${flavour}`}
                 style={{ left: `${fx}%`, top: `${fy}%` }}

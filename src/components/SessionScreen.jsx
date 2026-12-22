@@ -254,17 +254,31 @@ export default function SessionScreen({
 
     // Timestamped final segments for waveform alignment. If the user finishes
     // mid-thought, the trailing interim text isn't in any segment yet — append
-    // it so the annotated transcript covers everything that was said.
+    // only a verified trailing word suffix so punctuation differences don't slice mid-word.
     const speechSegments = finalSpeech.segments.slice();
     const joined = speechSegments.map((s) => s.text).join(" ").trim();
-    const full = finalSpeech.transcript;
-    const leftover = full.length > joined.length ? full.slice(joined.length).trim() : "";
-    if (leftover) {
-      speechSegments.push({
-        text: leftover,
-        endedAt: durationSeconds,
-        ...(finalSpeech.trailingHints?.length ? { wordHints: finalSpeech.trailingHints } : {}),
-      });
+    const full = (finalSpeech.transcript || "").trim();
+    if (full && full !== joined) {
+      if (!joined) {
+        speechSegments.push({
+          text: full,
+          endedAt: durationSeconds,
+          ...(finalSpeech.trailingHints?.length ? { wordHints: finalSpeech.trailingHints } : {}),
+        });
+      } else {
+        const joinedWords = joined.split(/\s+/).filter(Boolean);
+        const fullWords = full.split(/\s+/).filter(Boolean);
+        if (fullWords.length > joinedWords.length) {
+          const leftover = fullWords.slice(joinedWords.length).join(" ").trim();
+          if (leftover) {
+            speechSegments.push({
+              text: leftover,
+              endedAt: durationSeconds,
+              ...(finalSpeech.trailingHints?.length ? { wordHints: finalSpeech.trailingHints } : {}),
+            });
+          }
+        }
+      }
     }
 
     const audioOffsetSeconds = finalSpeech.audioOffsetSeconds ?? 0;
@@ -285,16 +299,17 @@ export default function SessionScreen({
         strippedFillers: finalSpeech.strippedFillers,
         transcriptionProvider,
         transcriptionError: finalSpeech.error
-          ? transcriptionErrorMessage({ message: finalSpeech.error })
+          ? transcriptionErrorMessage({ message: finalSpeech.error, detail: finalSpeech.errorDetail })
           : "",
         // Measured noise floor from the mic check (null = adaptive fallback).
         micFloorDb: micFloorRef.current,
       });
   };
 
+  const maxRevealable = Math.min(topic.keywords?.length ?? 0, MAX_SPLIT_WORDS);
   const revealKeywords = () => {
     setRevealedCount((c) => {
-      const next = Math.min(c + REVEAL_BATCH, topic.keywords.length);
+      const next = Math.min(c + REVEAL_BATCH, maxRevealable);
       setMaxRevealedCount((max) => Math.max(max, next));
       return next;
     });
@@ -499,7 +514,13 @@ export default function SessionScreen({
             <div className="session-clock-heading">
               <p className="eyebrow">{isActive ? "YOUR TIME" : "YOUR SESSION"}</p>
               <span className={`clock-state ${running ? "clock-state-live" : ""}`}>
-                <i /> {running ? "IN PROGRESS" : finishing ? "WRAPPING UP" : `${Math.round(targetSeconds / 60)} MIN`}
+                <i /> {running
+                  ? "IN PROGRESS"
+                  : finishing
+                    ? "WRAPPING UP"
+                    : targetSeconds % 60 === 0
+                      ? `${targetSeconds / 60} MIN`
+                      : `${Math.floor(targetSeconds / 60)}:${String(targetSeconds % 60).padStart(2, "0")}`}
               </span>
             </div>
             <TimerRing elapsedSeconds={elapsed} targetSeconds={targetSeconds} listening={running} />

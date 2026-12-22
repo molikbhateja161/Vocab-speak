@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import GooPill from "./GooPill.jsx";
 import JellyScene from "./JellyScene.jsx";
 import JigglyText from "./JigglyText.jsx";
+import SceneSelect from "./SceneSelect.jsx";
 import {
   TECH_DURATIONS,
   TECH_LEVELS,
@@ -27,16 +28,10 @@ const TRACK_SCENES = {
   "javascript-typescript": { word: "JS/TS", category: "society" },
   sql: { word: "SQL", category: "business" },
   "html-css": { word: "HTML", category: "all" },
+  react: { word: "React", category: "tech" },
+  aiml: { word: "AI/ML", category: "business" },
 };
 const ALL_TRACKS_SCENE = { word: "Tech", category: "tech" };
-
-function SceneSelectChevron() {
-  return (
-    <svg className="scene-select-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M4 6.25L8 10.25L12 6.25" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
 
 export default function TechPracticePage({ onBack, onStart }) {
   const allEntries = useMemo(() => getTechSubtopicPool(), []);
@@ -68,7 +63,10 @@ export default function TechPracticePage({ onBack, onStart }) {
 
   const selectEntry = (entry) => {
     if (!entry) return;
+    spinRunIdRef.current += 1;
+    clearTimeout(spinTimeoutRef.current);
     clearTimeout(landedTimeoutRef.current);
+    setSpinning(false);
     setSelection(entry);
     setSpinDisplay(entry);
     setTargetSeconds(entry.durationSeconds);
@@ -121,17 +119,6 @@ export default function TechPracticePage({ onBack, onStart }) {
       setSpinning(false);
       return;
     }
-
-    let stillFast = true;
-    const fastTick = () => {
-      if (!stillFast || spinRunIdRef.current !== runId) return;
-      setSpinDisplay(pool[Math.floor(Math.random() * pool.length)]);
-      spinTimeoutRef.current = setTimeout(fastTick, FAST_TICK_MS);
-    };
-    fastTick();
-
-    stillFast = false;
-    clearTimeout(spinTimeoutRef.current);
 
     await new Promise((resolve) => {
       let tick = 0;
@@ -216,7 +203,7 @@ export default function TechPracticePage({ onBack, onStart }) {
           <div className="studio-scene">
             <span
               className={`scene-word ${scene.word.length > 6 ? "scene-word-long" : ""} ${spinning ? "is-picking" : ""} ${justLanded ? "is-landed" : ""}`}
-              key={`${sceneTrackId}-${spinning ? "picking" : justLanded ? "landed" : "settled"}`}
+              key={sceneTrackId}
               aria-hidden="true"
             >
               {scene.word}
@@ -231,35 +218,31 @@ export default function TechPracticePage({ onBack, onStart }) {
               <div className="tech-spin-controls">
                 <div className="line">
                   <label htmlFor="tech-spin-track">Track</label>
-                  <div className="scene-select-chip">
-                    <span className="scene-select-value" aria-hidden="true">{spinTrackLabel}</span>
-                    <SceneSelectChevron />
-                    <select
-                      id="tech-spin-track"
-                      value={spinTrackFilter}
-                      disabled={spinning}
-                      onChange={(event) => setSpinTrackFilter(event.target.value)}
-                    >
-                      <option value="all">All tracks</option>
-                      {TECH_TRACKS.map((track) => <option key={track.id} value={track.id}>{track.title}</option>)}
-                    </select>
-                  </div>
+                  <SceneSelect
+                    id="tech-spin-track"
+                    label="Track"
+                    value={spinTrackFilter}
+                    disabled={spinning}
+                    onChange={setSpinTrackFilter}
+                    options={[
+                      { value: "all", label: "All tracks" },
+                      ...TECH_TRACKS.map((track) => ({ value: track.id, label: track.title })),
+                    ]}
+                  />
                 </div>
                 <div className="line">
                   <label htmlFor="tech-spin-level">Level</label>
-                  <div className="scene-select-chip">
-                    <span className="scene-select-value" aria-hidden="true">{spinLevelLabel}</span>
-                    <SceneSelectChevron />
-                    <select
-                      id="tech-spin-level"
-                      value={spinLevelFilter}
-                      disabled={spinning}
-                      onChange={(event) => setSpinLevelFilter(event.target.value)}
-                    >
-                      <option value="all">All levels</option>
-                      {TECH_LEVELS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                    </select>
-                  </div>
+                  <SceneSelect
+                    id="tech-spin-level"
+                    label="Level"
+                    value={spinLevelFilter}
+                    disabled={spinning}
+                    onChange={setSpinLevelFilter}
+                    options={[
+                      { value: "all", label: "All levels" },
+                      ...TECH_LEVELS.map((item) => ({ value: item.id, label: item.label })),
+                    ]}
+                  />
                 </div>
               </div>
               <div className="scene-actions">
@@ -278,7 +261,7 @@ export default function TechPracticePage({ onBack, onStart }) {
                 </button>
               </div>
             </div>
-            <div className="scene-prompt" aria-live="polite" aria-atomic="true">
+            <div className="scene-prompt" aria-live={spinning ? "off" : "polite"} aria-atomic="true">
               <div className={`scene-prompt-pill ${spinning ? "is-picking" : ""} ${justLanded ? "is-landed" : ""}`}>
                 <span className="scene-prompt-dot" aria-hidden="true" />
                 <div className="scene-prompt-reel">

@@ -32,28 +32,67 @@ export function stepForScrollProgress(progress) {
 export default function PracticeStory() {
   const [step, setStep] = useState(0);
   const sectionRef = useRef(null);
+  const lockTargetRef = useRef(null);
   const current = steps[step];
 
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || typeof window === "undefined") return undefined;
 
+    let cachedScrollable = Math.max(0, el.offsetHeight - window.innerHeight);
+    let lastProgress = "";
+
+    const measure = () => {
+      cachedScrollable = Math.max(0, el.offsetHeight - window.innerHeight);
+    };
+
     const updateFromScroll = () => {
-      const scrollable = el.offsetHeight - window.innerHeight;
+      const scrollable = cachedScrollable > 120 ? cachedScrollable : Math.max(0, el.offsetHeight - window.innerHeight);
       if (scrollable <= 120) return;
       const rect = el.getBoundingClientRect();
       const progress = Math.max(0, Math.min(1, -rect.top / scrollable));
-      el.style.setProperty("--story-progress", progress.toFixed(3));
+      const progressStr = progress.toFixed(3);
+      if (progressStr !== lastProgress) {
+        lastProgress = progressStr;
+        el.style.setProperty("--story-progress", progressStr);
+      }
+
+      if (lockTargetRef.current) {
+        const { step: targetStep, targetTop, expiresAt } = lockTargetRef.current;
+        const reached = Math.abs(window.scrollY - targetTop) < 18 || Date.now() > expiresAt;
+        if (!reached) {
+          setStep((prev) => (prev === targetStep ? prev : targetStep));
+          return;
+        }
+        lockTargetRef.current = null;
+      }
+
       const nextStep = stepForScrollProgress(progress);
       setStep((prev) => (prev === nextStep ? prev : nextStep));
     };
 
+    const onResize = () => {
+      measure();
+      updateFromScroll();
+    };
+    const cancelLock = () => {
+      lockTargetRef.current = null;
+    };
+
+    const ro = typeof window.ResizeObserver === "function" ? new ResizeObserver(onResize) : null;
+    ro?.observe(el);
+
     updateFromScroll();
     window.addEventListener("scroll", updateFromScroll, { passive: true });
-    window.addEventListener("resize", updateFromScroll, { passive: true });
+    window.addEventListener("resize", onResize, { passive: true });
+    window.addEventListener("wheel", cancelLock, { passive: true });
+    window.addEventListener("touchstart", cancelLock, { passive: true });
     return () => {
+      ro?.disconnect();
       window.removeEventListener("scroll", updateFromScroll);
-      window.removeEventListener("resize", updateFromScroll);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("wheel", cancelLock);
+      window.removeEventListener("touchstart", cancelLock);
     };
   }, []);
 
@@ -65,6 +104,7 @@ export default function PracticeStory() {
     const scrollable = el.offsetHeight - window.innerHeight;
     if (!reduced && scrollable > 120) {
       const targetTop = window.scrollY + el.getBoundingClientRect().top + scrollable * STEP_SCROLL_STOPS[index];
+      lockTargetRef.current = { step: index, targetTop, expiresAt: Date.now() + 1200 };
       window.scrollTo?.({ top: targetTop, behavior: "smooth" });
     }
   };
@@ -108,9 +148,9 @@ export default function PracticeStory() {
         </div>
 
         <div className="story-stage">
-          <div className="wish" key={step}>
+          <div className="wish">
             <GooPill most={34} interactive={false} />
-            <p>{current.thought}</p>
+            <p key={step}>{current.thought}</p>
           </div>
           <div className="story-scene">
             <JellyScene

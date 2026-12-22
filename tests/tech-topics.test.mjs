@@ -97,9 +97,37 @@ const requiredCurriculum = {
       "CSS Variables & Accessibility": ["CSS Variables & Specificity", "Web Accessibility (ARIA & Keyboard Navigation)"],
     },
   },
+  react: {
+    beginner: {
+      "JSX & Components": ["JSX & Rendering Elements", "Functional Components & Composition"],
+      "Props, Events & Conditionals": ["Props & One-Way Data Flow", "Events, Lists & Conditional Rendering"],
+    },
+    intermediate: {
+      "State & Controlled Forms": ["useState & State Updates", "Controlled Forms & Inputs"],
+      "Effects & Client Routing": ["useEffect & Dependency Arrays", "Client-Side Routing & Links"],
+    },
+    advanced: {
+      "Context, Refs & Reducers": ["useContext & Avoiding Prop Drilling", "useReducer & useRef"],
+      "Performance & Custom Hooks": ["React.memo, useMemo & useCallback", "Custom Hooks"],
+    },
+  },
+  aiml: {
+    beginner: {
+      "AI & ML Foundations": ["Supervised vs Unsupervised Learning", "Data Types, Mean, Median & Variance"],
+      "Train/Test Split & Evaluation": ["Train/Test Split & Overfitting", "Confusion Matrix & Classification Metrics"],
+    },
+    intermediate: {
+      "Regression & Prediction": ["Linear Regression & Best-Fit Line", "Multiple & Polynomial Regression"],
+      "Classification & Decision Trees": ["Logistic Regression & Odds", "Decision Trees & Information Gain"],
+    },
+    advanced: {
+      "Clustering & Ensemble Methods": ["K-Means & Hierarchical Clustering", "Bagging, Random Forests & Boosting"],
+      "Neural Networks & Deep Learning": ["Perceptrons, Weights & Activation Functions", "Loss Functions, Gradient Descent & Backpropagation"],
+    },
+  },
 };
 
-test("tech curriculum has five ordered tracks and valid practice content", () => {
+test("tech curriculum has seven ordered tracks and valid practice content", () => {
   assert.deepEqual(TECH_TRACKS.map((track) => track.id), Object.keys(requiredCurriculum));
   assert.deepEqual(TECH_TRACKS.map((track) => track.title), [
     "Java",
@@ -107,6 +135,8 @@ test("tech curriculum has five ordered tracks and valid practice content", () =>
     "JavaScript & TypeScript",
     "SQL",
     "HTML & CSS",
+    "React",
+    "AI & ML",
   ]);
   assert.deepEqual(TECH_LEVELS.map((level) => level.id), ["beginner", "intermediate", "advanced"]);
   assert.deepEqual(TECH_LEVELS.map((level) => level.label), ["Basics", "Intermediate", "Advanced"]);

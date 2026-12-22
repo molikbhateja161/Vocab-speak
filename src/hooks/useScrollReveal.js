@@ -28,6 +28,7 @@ export function useScrollReveal(rootRef, triggerKey) {
         const rect = node.getBoundingClientRect();
         if (rect.top <= vh * 0.96 && rect.bottom >= 0) {
           node.classList.add("is-revealed");
+          observer.unobserve(node);
         }
       }
     };

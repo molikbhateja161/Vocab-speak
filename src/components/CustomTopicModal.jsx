@@ -15,10 +15,18 @@ export default function CustomTopicModal({ open, onClose, customTopics, onAdd, o
     e.preventDefault();
     const title = form.title.trim();
     const prompt = form.prompt.trim();
+    const seenKeywords = new Set();
     const keywords = form.keywords
       .split(",")
       .map((k) => k.trim())
-      .filter(Boolean);
+      .filter((k) => {
+        if (!k) return false;
+        const lower = k.toLowerCase();
+        if (seenKeywords.has(lower)) return false;
+        seenKeywords.add(lower);
+        return true;
+      })
+      .slice(0, 8);
 
     if (!title || !prompt) {
       setFormError("A title and a prompt are both required.");

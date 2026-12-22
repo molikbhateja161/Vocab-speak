@@ -65,7 +65,11 @@ export function analyzeVocabulary(transcript, { segments = [], keywords = [], du
   const kwTiming = [];
   if (durationSeconds > 0) {
     for (const kw of keywords) {
-      const re = new RegExp(`\\b${kw.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+      const trimmed = kw.toLowerCase();
+      const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const prefix = /^\w/.test(trimmed) ? "\\b" : "(?<!\\w)";
+      const suffix = /\w$/.test(trimmed) ? "\\b" : "(?!\\w)";
+      const re = new RegExp(`${prefix}${escaped}${suffix}`, "i");
       const hit = segments.find((s) => re.test(s.text ?? ""));
       if (hit && hit.endedAt != null) {
         kwTiming.push({ keyword: kw, at: +Math.min(hit.endedAt / durationSeconds, 1).toFixed(2) });

@@ -843,6 +843,11 @@ export class JellicoSceneController {
     }));
     this.block = new Float32Array(936);
     this.slots = Array(TEX_SLOTS[0] * TEX_SLOTS[1] * TEX_SLOTS[2]).fill(null);
+    this.splitSeq = 0;
+    this._brData = new Float32Array(168);
+    this._ripVec = new Float32Array(16);
+    this._ripAmp = new Float32Array(4);
+    this._lastTargetSize = "";
     this.used = this.slots.map(() => 0);
     this.clock = 0;
     this.eye = [0, 0, CAM_Z];
@@ -999,21 +1004,24 @@ export class JellicoSceneController {
     const scale = this.w * this.h * dpr * dpr > maxPx ? Math.sqrt(maxPx / (this.w * this.h)) : dpr;
     const cw = Math.max(2, Math.round(this.w * scale));
     const ch = Math.max(2, Math.round(this.h * scale));
-    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+    const sizeKey = `${cw}x${ch}`;
+    const sizeChanged = this.canvas.width !== cw || this.canvas.height !== ch || this._lastTargetSize !== sizeKey;
+    if (sizeChanged) {
       this.canvas.width = cw;
       this.canvas.height = ch;
-    }
-    if (this.gl) {
-      const gl = this.gl;
-      gl.activeTexture(gl.TEXTURE5);
-      gl.bindTexture(gl.TEXTURE_2D, this.target);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cw, ch, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.target, 0);
+      this._lastTargetSize = sizeKey;
+      if (this.gl) {
+        const gl = this.gl;
+        gl.activeTexture(gl.TEXTURE5);
+        gl.bindTexture(gl.TEXTURE_2D, this.target);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cw, ch, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.target, 0);
+      }
     }
     this.layoutHomes();
   };
@@ -1203,6 +1211,7 @@ export class JellicoSceneController {
       nextLabels.every((word, idx) => word === this.splitLabels[idx]);
     if (sameMode && sameLabels) return;
 
+    const seq = ++this.splitSeq;
     this.splitMode = !!wantSplit;
     this.splitLabels = nextLabels;
 
@@ -1221,12 +1230,17 @@ export class JellicoSceneController {
             { id: "m3", mold: "heart", flavour: "grape", keyword: null },
           ];
 
+      // Clear any detached/absorbing pieces when entering labeled split so we stay within the 9-body WebGL UBO budget.
+      if (nextLabels.length) {
+        this.bodies = this.bodies.filter((b) => b === this.core || (!b.off && !b.isBoot));
+      }
+
       const existingMates = this.bodies.filter((b) => b !== this.core && !b.off && !b.isBoot);
       const excess = existingMates.slice(specs.length);
       if (excess.length) {
         await Promise.all(excess.map((m) => this.absorbBody(m)));
       }
-      if (!this.splitMode || this.destroyed) return;
+      if (seq !== this.splitSeq || !this.splitMode || this.destroyed) return;
 
       const retained = this.bodies.filter((b) => b !== this.core && !b.off && !b.isBoot);
       let spawned = 0;
@@ -1263,6 +1277,7 @@ export class JellicoSceneController {
       this.layoutHomes();
       this.emitSplitFrame();
       await Promise.all(mates.map((m) => this.absorbBody(m)));
+      if (seq !== this.splitSeq || this.destroyed) return;
       this.core.squash(-2.0);
     }
   }
@@ -1833,12 +1848,13 @@ export class JellicoSceneController {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_3D, this.vol);
 
-    const brData = new Float32Array(168);
+    const brData = this._brData;
+    brData.fill(0);
     let brCount = 0;
     for (const br of this.bridges.slice(0, 10)) {
       const ia = this.bodies.indexOf(br.a);
       const ib = this.bodies.indexOf(br.b ?? br.a);
-      if (ia < 0 || ib < 0) continue;
+      if (ia < 0 || ib < 0 || ia >= 9 || ib >= 9) continue;
       brData.set([
         ...(br.b ? br.a.at : br.inner), br.ra,
         ...(br.b ? br.b.at : br.tip), br.rb,
@@ -1854,8 +1870,10 @@ export class JellicoSceneController {
 
     const p = this.press;
     const touchPos = add3(p.at, p.n, p.r - p.depth);
-    const ripVec = new Float32Array(16);
-    const ripAmp = new Float32Array(4);
+    const ripVec = this._ripVec;
+    const ripAmp = this._ripAmp;
+    ripVec.fill(0);
+    ripAmp.fill(0);
     this.ripples.slice(0, 4).forEach((rp, i) => {
       ripVec.set([...rp.at, rp.t], i * 4);
       ripAmp[i] = rp.amp;
@@ -2029,7 +2047,7 @@ export class JellicoSceneController {
     this.active = !!v;
   }
   scrollDrag(impulse) {
-    if (this.paused || this.calm || this.destroyed || !Number.isFinite(impulse)) return;
+    if (!this.visible || this.paused || this.calm || this.destroyed || !Number.isFinite(impulse)) return;
     const kick = clamp(impulse, -0.35, 0.35);
     if (Math.abs(kick) < 0.002) return;
     const core = this.core;

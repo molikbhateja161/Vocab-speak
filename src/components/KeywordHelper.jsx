@@ -5,8 +5,10 @@ const MAX_SPLIT_WORDS = 8;
 
 export function KeywordHelperPill({ keywords = [], revealedCount = 0, onReveal, onHide }) {
   if (!keywords.length) return null;
-  const hasMore = revealedCount < keywords.length;
-  const isSplit = revealedCount > 0;
+  const effectiveTotal = Math.min(keywords.length, MAX_SPLIT_WORDS);
+  const clampedRevealed = Math.min(revealedCount, effectiveTotal);
+  const hasMore = clampedRevealed < effectiveTotal;
+  const isSplit = clampedRevealed > 0;
 
   return (
     <div className="keyword-pill-bar">
@@ -21,7 +23,7 @@ export function KeywordHelperPill({ keywords = [], revealedCount = 0, onReveal, 
           {!isSplit
             ? "Stuck? Get a few words"
             : hasMore
-              ? `More words (${revealedCount}/${keywords.length})`
+              ? `More words (${clampedRevealed}/${effectiveTotal})`
               : "Hide words"}
         </span>
       </button>

@@ -91,10 +91,13 @@ export function analyzeSpeech(transcript, { durationSeconds, keywords = [], stri
   const { counts: possibleFillerCounts, total: possibleFillerTotal } = countAll(clean, AMBIGUOUS_FILLERS);
 
   // Whole-word matching — a keyword like "risk" must not match "brisk",
-  // and "apps" must not match "perhaps".
-  const keywordsUsed = keywords.filter((kw) =>
-    new RegExp(`\\b${escapeRegExp(kw.toLowerCase())}\\b`).test(clean)
-  );
+  // while syntax tokens like "super()" match even when ending in ")".
+  const keywordsUsed = keywords.filter((kw) => {
+    const trimmed = kw.toLowerCase();
+    const prefix = /^\w/.test(trimmed) ? "\\b" : "(?<!\\w)";
+    const suffix = /\w$/.test(trimmed) ? "\\b" : "(?!\\w)";
+    return new RegExp(`${prefix}${escapeRegExp(trimmed)}${suffix}`).test(clean);
+  });
 
   let pace = "steady";
   if (wpm > 0) {

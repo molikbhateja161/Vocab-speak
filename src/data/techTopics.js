@@ -208,6 +208,64 @@ export const TECH_TRACKS = [
       subtopic("accessibility", "Web Accessibility (ARIA & Keyboard Navigation)", "Explain semantic HTML, ARIA, and keyboard navigation for an interactive control. Include accessible names, focus order, and when native elements are better.", ["native semantics", "accessible names", "ARIA roles and states", "keyboard focus and operation"], "HTML Accessibility & ARIA", "html/html_accessibility.asp", 120),
     ]),
   ]),
+
+  track("react", "React", "Components, JSX, props, state, hooks, routing, and React architecture.", [
+    topic("jsx-components", "JSX & Components", "Build reusable UI pieces with declarative JSX syntax.", [
+      subtopic("jsx-expressions", "JSX & Rendering Elements", "Explain how JSX compiles into UI elements and how JavaScript expressions fit inside markup. Include single-root rules and attribute differences like className.", ["JSX syntax", "embedded expressions", "single root element", "className attribute"], "React JSX", "react/react_jsx.asp"),
+      subtopic("functional-components", "Functional Components & Composition", "Explain how functional components structure a UI into reusable pieces. Show how small components compose together cleanly.", ["component functions", "capitalized names", "UI composition", "reusable markup"], "React Components", "react/react_components.asp"),
+    ]),
+    topic("props-events", "Props, Events & Conditionals", "Pass data downward and respond to user interactions.", [
+      subtopic("props-data-flow", "Props & One-Way Data Flow", "Explain how props pass data from parent to child components in React. Include destructuring and why components should not mutate their own props.", ["read-only props", "destructuring", "parent to child", "one-way data flow"], "React Props", "react/react_props.asp"),
+      subtopic("events-conditionals", "Events, Lists & Conditional Rendering", "Explain how React handles click events, conditional branches, and array rendering. Include why stable keys matter when rendering dynamic lists.", ["event handlers", "ternary rendering", "list map", "unique keys"], "React Events & Lists", "react/react_lists.asp"),
+    ]),
+  ], [
+    topic("state-forms", "State & Controlled Forms", "Manage interactive component state and form inputs.", [
+      subtopic("usestate-updates", "useState & State Updates", "Explain how useState stores component state across renders and triggers updates. Contrast direct mutation with replacing state immutably.", ["state tuple", "setter calls", "immutability", "re-render triggers"], "React useState", "react/react_usestate.asp", 120),
+      subtopic("forms-controlled-inputs", "Controlled Forms & Inputs", "Explain controlled form inputs where React state drives the input value. Show how onChange and onSubmit keep UI and form data in sync.", ["value and onChange", "single source of truth", "form submit", "validation state"], "React Forms", "react/react_forms.asp"),
+    ]),
+    topic("effects-routing", "Effects & Client Routing", "Synchronize external side effects and multi-view navigation.", [
+      subtopic("useeffect-lifecycle", "useEffect & Dependency Arrays", "Explain when useEffect runs, how the dependency array controls re-execution, and why cleanup functions prevent leaks in subscriptions or timers.", ["side effects", "dependency array", "cleanup function", "mount and unmount"], "React useEffect", "react/react_useeffect.asp", 120),
+      subtopic("react-router-spa", "Client-Side Routing & Links", "Explain how single-page routing maps URL paths to views without full page reloads. Cover route definitions, Link navigation, and URL parameters.", ["BrowserRouter", "route matching", "Link navigation", "URL parameters"], "React Router", "react/react_router.asp"),
+    ]),
+  ], [
+    topic("context-refs-reducers", "Context, Refs & Reducers", "Share state cleanly across trees and model complex transitions.", [
+      subtopic("usecontext-prop-drilling", "useContext & Avoiding Prop Drilling", "Explain how React Context shares values across nested components without passing props through every layer. Include Provider scope and trade-offs.", ["createContext", "Provider value", "useContext consumer", "prop drilling"], "React useContext", "react/react_usecontext.asp", 120),
+      subtopic("usereducer-useref", "useReducer & useRef", "Compare useReducer for structured state transitions with useRef for DOM access or mutable values that persist without triggering re-renders.", ["reducer dispatch", "action types", "DOM refs", "mutable persistence"], "React useReducer & useRef", "react/react_usereducer.asp", 120),
+    ]),
+    topic("memoization-custom-hooks", "Performance & Custom Hooks", "Optimize expensive renders and extract reusable stateful logic.", [
+      subtopic("memo-callback-usememo", "React.memo, useMemo & useCallback", "Explain when React.memo, useMemo, and useCallback help prevent unnecessary work, and why referential equality matters before optimizing.", ["referential equality", "cached values", "stable callbacks", "measurement first"], "React Memoization", "react/react_memo.asp", 120),
+      subtopic("custom-hooks", "Custom Hooks", "Explain how to extract reusable stateful logic into a custom hook. Cover the use naming convention, hook rules, and independent state per caller.", ["use prefix", "shared stateful logic", "hook rules", "composability"], "React Custom Hooks", "react/react_customhooks.asp"),
+    ]),
+  ]),
+
+  track("aiml", "AI & ML", "Machine learning foundations, regression, classification, clustering, and neural networks.", [
+    topic("ml-foundations", "AI & ML Foundations", "Distinguish artificial intelligence, machine learning, and data features.", [
+      subtopic("supervised-unsupervised", "Supervised vs Unsupervised Learning", "Compare supervised learning on labeled examples with unsupervised learning on unlabeled data. Give one concrete real-world problem for each.", ["labeled examples", "unlabeled structure", "prediction tasks", "pattern discovery"], "Machine Learning Foundations", "ml/ml_intro.asp"),
+      subtopic("data-statistics-features", "Data Types, Mean, Median & Variance", "Explain numerical versus categorical features and why summary statistics like mean, median, and standard deviation matter before training a model.", ["numerical and categorical", "central tendency", "standard deviation", "feature scaling"], "ML Data & Statistics", "ml/ml_statistics.asp"),
+    ]),
+    topic("train-test-prep", "Train/Test Split & Evaluation", "Prepare datasets and prevent models from memorizing noise.", [
+      subtopic("train-test-split", "Train/Test Split & Overfitting", "Explain why datasets are split into training and test sets. Contrast underfitting and overfitting using model performance on unseen data.", ["training set", "test set", "generalization", "overfitting vs underfitting"], "Train/Test Split", "ml/ml_train_test.asp", 120),
+      subtopic("confusion-matrix", "Confusion Matrix & Classification Metrics", "Explain a confusion matrix and why accuracy alone can mislead on imbalanced datasets. Define precision, recall, and false positives.", ["true and false positives", "precision", "recall", "accuracy trade-offs"], "Confusion Matrix", "ml/ml_confusion_matrix.asp"),
+    ]),
+  ], [
+    topic("regression-models", "Regression & Prediction", "Model continuous trends and polynomial relationships from data.", [
+      subtopic("linear-regression", "Linear Regression & Best-Fit Line", "Explain how linear regression fits a line to predict continuous values. Describe slope, intercept, residuals, and what R-squared tells you.", ["slope and intercept", "least squares", "R-squared fit", "continuous prediction"], "Linear Regression", "ml/ml_linear_regression.asp", 120),
+      subtopic("multiple-polynomial", "Multiple & Polynomial Regression", "Compare multiple regression with polynomial regression. Explain when curved relationships fit better and how high degrees risk overfitting.", ["multiple features", "non-linear curves", "degree choice", "feature coefficients"], "Polynomial & Multiple Regression", "ml/ml_polynomial_regression.asp"),
+    ]),
+    topic("classification-trees", "Classification & Decision Trees", "Separate categories and interpret tree-based decision boundaries.", [
+      subtopic("logistic-regression", "Logistic Regression & Odds", "Explain how logistic regression predicts class probabilities instead of raw numbers. Describe the sigmoid curve and choosing a classification threshold.", ["binary classification", "sigmoid probability", "decision threshold", "log-odds"], "Logistic Regression", "ml/ml_logistic_regression.asp"),
+      subtopic("decision-trees", "Decision Trees & Information Gain", "Explain how a decision tree splits data step by step to classify examples. Cover Gini impurity or entropy, tree depth, and interpretability.", ["feature splits", "Gini impurity", "entropy", "tree depth"], "Decision Trees", "ml/ml_decision_tree.asp", 120),
+    ]),
+  ], [
+    topic("clustering-ensembles", "Clustering & Ensemble Methods", "Discover hidden groups and combine multiple weak learners.", [
+      subtopic("kmeans-clustering", "K-Means & Hierarchical Clustering", "Explain how K-Means groups unlabeled points around centroids and how the elbow method helps choose K. Contrast centroid clustering with hierarchical merging.", ["cluster centroids", "elbow method", "distance metrics", "unlabeled grouping"], "Clustering", "ml/ml_kmeans.asp", 120),
+      subtopic("ensemble-boosting", "Bagging, Random Forests & Boosting", "Compare bagging in Random Forests with sequential boosting methods. Explain how combining multiple trees reduces variance or bias, plus grid search tuning.", ["bootstrap sampling", "variance reduction", "sequential error focus", "grid search"], "Ensemble Methods", "ml/ml_bagging.asp", 120),
+    ]),
+    topic("neural-networks", "Neural Networks & Deep Learning", "Train layered networks using activations, loss, and backpropagation.", [
+      subtopic("perceptrons-layers", "Perceptrons, Weights & Activation Functions", "Explain how an artificial neuron combines inputs, weights, and bias before applying an activation function like ReLU or sigmoid across hidden layers.", ["weighted sum", "bias term", "ReLU and sigmoid", "hidden layers"], "Neural Networks", "ml/ml_neural_networks.asp", 120),
+      subtopic("backprop-gradient-descent", "Loss Functions, Gradient Descent & Backpropagation", "Explain how neural networks learn from errors using a loss function, backpropagation gradients, and gradient descent updates across epochs.", ["loss minimization", "learning rate", "chain rule gradients", "epoch updates"], "Backpropagation & Training", "ml/ml_backprop.asp", 120),
+    ]),
+  ]),
 ];
 
 export function getTechSubtopicPool({ trackId = "all", level = "all" } = {}) {

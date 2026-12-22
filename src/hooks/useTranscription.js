@@ -270,6 +270,7 @@ export function useTranscription() {
         strippedFillers: fallbackText ? (previewResult.strippedFillers ?? {}) : {},
         ...(fallbackText && previewResult?.trailingHints ? { trailingHints: previewResult.trailingHints } : {}),
         error: err?.message || "transcription_failed",
+        errorDetail: err?.detail || "",
         audioBlob,
         audioOffsetSeconds,
       };

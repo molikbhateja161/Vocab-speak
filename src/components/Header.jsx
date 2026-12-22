@@ -131,7 +131,7 @@ export default function Header({
               <span aria-hidden="true">✳</span> {streak} day{streak === 1 ? "" : "s"}
             </span>
           )}
-          <button type="button" className="header-settings" onClick={onOpenSettings}>
+          <button type="button" className="header-settings" aria-label="Settings" onClick={onOpenSettings}>
             <span aria-hidden="true">⚙</span><span>Settings</span>
           </button>
           <button type="button" className="header-account-btn cta" onClick={onOpenAccount}>

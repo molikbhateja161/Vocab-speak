@@ -69,12 +69,20 @@ export default function SpeechWaves({ active = false, levelRef = null, bandsRef 
     let voice = 0; // gently smoothed normalized speech energy 0..1
     let presence = 0; // fade in on mount, 0..1
     const smoothBands = new Float32Array(32);
+    let cachedGrad = null;
+    let cachedGradKey = "";
     const pointer = { x: -9999, y: -9999, sx: -9999, sy: -9999, power: 0, target: 0 };
 
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = window.innerWidth;
-      height = window.innerHeight;
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextW = window.innerWidth;
+      const nextH = window.innerHeight;
+      if (nextW === width && nextH === height && nextDpr === dpr) return;
+      dpr = nextDpr;
+      width = nextW;
+      height = nextH;
+      cachedGrad = null;
+      cachedGradKey = "";
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
@@ -112,16 +120,24 @@ export default function SpeechWaves({ active = false, levelRef = null, bandsRef 
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
 
-      // Steady sliding rainbow gradient across the viewport.
+      // Steady sliding rainbow gradient across the viewport (cached every ~3px of phase shift).
       const cycle = Math.max(width * 1.1, 700);
       const shift = (time * 48) % cycle;
-      const gradient = ctx.createLinearGradient(0, 0, width, 0);
-      const stops = 48;
-      for (let i = 0; i <= stops; i += 1) {
-        const x = (i / stops) * width;
-        const hue = (((x - shift) / cycle) * 360 + 350 + 720) % 360;
-        gradient.addColorStop(i / stops, `hsl(${hue.toFixed(1)} ${dark ? 88 : 80}% ${dark ? 62 : 54}%)`);
+      const shiftBucket = Math.floor(shift / 3);
+      const gradKey = `${width}:${dark ? 1 : 0}:${shiftBucket}`;
+      if (!cachedGrad || cachedGradKey !== gradKey) {
+        const gradient = ctx.createLinearGradient(0, 0, width, 0);
+        const stops = 48;
+        const snappedShift = shiftBucket * 3;
+        for (let i = 0; i <= stops; i += 1) {
+          const x = (i / stops) * width;
+          const hue = (((x - snappedShift) / cycle) * 360 + 350 + 720) % 360;
+          gradient.addColorStop(i / stops, `hsl(${hue.toFixed(1)} ${dark ? 88 : 80}% ${dark ? 62 : 54}%)`);
+        }
+        cachedGrad = gradient;
+        cachedGradKey = gradKey;
       }
+      const gradient = cachedGrad;
 
       const bandsData = smoothBands;
       const cy = CENTER_BAND.y * height;
@@ -209,7 +225,10 @@ export default function SpeechWaves({ active = false, levelRef = null, bandsRef 
 
       presence += (1 - presence) * (1 - Math.exp(-dt * 1.8));
       draw(dt);
-      raf = requestAnimationFrame(frame);
+      const settled = still && presence > 0.995 && Math.abs(activeMix - mixGoal) < 0.005 && voice < 0.005;
+      if (!settled) {
+        raf = requestAnimationFrame(frame);
+      }
     };
 
     const wake = () => {
