@@ -50,6 +50,8 @@ export default function StatsPanel({
   stats,
   onRetry,
   onNewTopic,
+  techContext = null,
+  onPracticeAnotherTech,
   historySaveState,
   coachingState,
   onRetryCoaching,
@@ -147,6 +149,12 @@ export default function StatsPanel({
         <p className="eyebrow">SESSION COMPLETE <span>·</span> A MOMENT TO REFLECT</p>
         <span className="results-duration">{formatDuration(result.durationSeconds)} spoken</span>
       </div>
+      {techContext && (
+        <div className="tech-evaluation-context">
+          <p className="tech-evaluation-badge">TECHNICAL PRACTICE · {techContext.track} · {techContext.levelLabel}</p>
+          <p>{techContext.topicTitle} · {techContext.subtopicTitle}</p>
+        </div>
+      )}
       <div className="stats-head">
         <div className="stats-head-copy">
           <span className="stats-emoji" aria-hidden="true">01 / DONE</span>
@@ -285,7 +293,7 @@ export default function StatsPanel({
         <section className="card card-dim coach-panel" aria-live="polite">
           <div className="coach-heading">
             <div>
-              <p className="label-xs">gemini speaking coach</p>
+              <p className="label-xs">{techContext ? "gemini technical interviewer" : "gemini speaking coach"}</p>
               <h3>Feedback for this session</h3>
             </div>
             {coachingState?.status === "ready" && (
@@ -317,9 +325,15 @@ export default function StatsPanel({
         <button onClick={onRetry} className="btn-ghost stats-retry">
           ⟲ Try this topic again
         </button>
-        <button onClick={onNewTopic} className="btn-amber stats-next">
-          Next topic →
-        </button>
+        {techContext ? (
+          <button onClick={onPracticeAnotherTech} className="btn-amber stats-next">
+            Practice another tech topic <span aria-hidden="true">→</span>
+          </button>
+        ) : (
+          <button onClick={onNewTopic} className="btn-amber stats-next">
+            Next topic →
+          </button>
+        )}
       </div>
       <p className={`history-save-note ${historySaveState?.status === "error" ? "is-error" : ""}`} role="status">
         {historySaveState?.status === "saved" && "Saved to your account history."}

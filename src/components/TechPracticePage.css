@@ -1,0 +1,674 @@
+.tech-practice-page {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--milk);
+  color: var(--ink);
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+.tech-practice-shell {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.tech-curriculum {
+  width: 100%;
+  max-width: 1180px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 56px var(--pad) 72px;
+}
+
+.tech-back-button {
+  position: absolute;
+  top: clamp(74px, 9svh, 92px);
+  left: var(--pad);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  max-width: calc(100% - 2 * var(--pad));
+  padding: 0 4px;
+  background: transparent;
+  color: color-mix(in srgb, var(--ink) 72%, transparent);
+  font-size: 14px;
+  font-weight: 750;
+  text-align: left;
+}
+
+.tech-back-button:hover {
+  color: var(--ink);
+}
+
+html[data-theme] .tech-practice-page .tech-hero.home-hero.hero {
+  min-height: 100svh;
+  padding-top: clamp(138px, 17svh, 164px);
+  padding-bottom: 26px;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .home-hero-copy.say {
+  width: 100%;
+  max-width: 940px;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .home-eyebrow {
+  max-width: 100%;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .select-sub.sub {
+  max-width: 42em;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .studio-scene {
+  min-width: 0;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .scene-word.is-picking {
+  animation: tech-scene-picking 0.34s ease-in-out infinite alternate;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .scene-word.is-landed {
+  animation: tech-scene-landed 0.68s var(--boing) both;
+}
+
+@keyframes tech-scene-picking {
+  from { transform: translateY(2px) scale(0.98, 1.02); opacity: 0.64; }
+  to { transform: translateY(-3px) scale(1.02, 0.98); opacity: 0.94; }
+}
+
+@keyframes tech-scene-landed {
+  0% { transform: scale(0.88, 1.12); }
+  55% { transform: scale(1.06, 0.94); }
+  100% { transform: scale(1); }
+}
+
+html[data-theme] .tech-practice-page .tech-hero .scene-roles.ask {
+  width: min(980px, 100%);
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px 11px 10px 18px;
+  gap: 12px;
+}
+
+.tech-spin-controls {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 10px;
+  min-width: 0;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .tech-spin-controls .line {
+  flex: 1 1 0;
+  gap: 8px;
+  min-width: 0;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .tech-spin-controls label {
+  font-size: 14px;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .tech-spin-controls .scene-select-chip {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 11px 8px 13px;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .tech-spin-controls .scene-select-value {
+  min-width: 0;
+  font-size: clamp(16px, 1.5vw, 20px);
+}
+
+html[data-theme] .tech-practice-page .tech-hero .scene-actions {
+  min-width: 0;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .scene-prompt {
+  width: 100%;
+  min-width: 0;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .scene-prompt-pill {
+  min-width: 0;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .scene-prompt-item {
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
+}
+
+html[data-theme] .tech-practice-page .tech-hero .scene-prompt-title {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.tech-step {
+  min-width: 0;
+  padding: 30px 0;
+  border-top: 1px solid var(--line-soft);
+}
+
+.tech-step-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+  margin-bottom: 22px;
+}
+
+.tech-step-heading > div {
+  min-width: 0;
+}
+
+.tech-step-number {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border: 1px solid color-mix(in srgb, var(--jelly) 36%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--jelly) 10%, transparent);
+  color: var(--jelly);
+  font-size: 12px;
+  font-weight: 850;
+}
+
+.tech-step-heading .eyebrow {
+  margin: 0 0 5px;
+  font-size: 10px;
+}
+
+.tech-step-heading h2 {
+  margin: 0;
+  font-size: clamp(25px, 3vw, 36px);
+  overflow-wrap: anywhere;
+}
+
+.tech-track-grid,
+.tech-topic-grid,
+.tech-subtopic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.tech-track-card,
+.tech-topic-card,
+.tech-subtopic-card {
+  min-width: 0;
+  border: 1.5px solid var(--line-soft);
+  background: var(--stage-800);
+  color: var(--ink);
+  text-align: left;
+  transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.tech-track-card:hover,
+.tech-topic-card:hover,
+.tech-subtopic-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--jelly) 55%, transparent);
+}
+
+.tech-track-card.is-selected,
+.tech-topic-card.is-selected,
+.tech-subtopic-card.is-selected {
+  border-color: var(--jelly);
+  background: color-mix(in srgb, var(--jelly) 14%, var(--stage-800));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--jelly) 12%, transparent);
+}
+
+.tech-track-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 142px;
+  padding: 20px;
+  border-radius: 20px;
+}
+
+.tech-track-card:first-child {
+  border-top-width: 3px;
+}
+
+.tech-track-title,
+.tech-topic-title {
+  font-family: var(--font-display);
+  font-size: 21px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.tech-track-description,
+.tech-topic-description {
+  color: var(--chalkdim);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.tech-level-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tech-level-button {
+  flex: 1 1 120px;
+  min-height: 48px;
+  min-width: 0;
+  padding: 0 18px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  background: var(--stage-800);
+  color: var(--chalkdim);
+  font-weight: 750;
+}
+
+.tech-level-button.is-selected {
+  border-color: var(--jelly);
+  background: var(--jelly);
+  color: #ffffff;
+}
+
+.tech-topic-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+
+.tech-topic-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 174px;
+  padding: 22px;
+  border-radius: 22px;
+}
+
+.tech-topic-count {
+  margin-top: auto;
+  color: var(--jelly);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.tech-subtopic-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+}
+
+.tech-subtopic-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 64px;
+  padding: 14px 18px;
+  border-radius: 18px;
+  font-size: 15px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.tech-subtopic-card > span {
+  min-width: 0;
+}
+
+.tech-subtopic-card small {
+  flex: none;
+  color: var(--chalkdim);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.tech-practice-preview {
+  min-width: 0;
+  margin-top: 20px;
+  padding: clamp(22px, 4vw, 40px);
+  border: 1.5px solid var(--line-soft);
+  border-radius: 28px;
+  background: var(--stage-800);
+  box-shadow: var(--shadow-glow);
+}
+
+.tech-practice-preview.is-ready {
+  border-color: color-mix(in srgb, var(--jelly) 34%, var(--line-soft));
+}
+
+.tech-preview-heading-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  min-width: 0;
+}
+
+.tech-preview-heading-row > div:first-child {
+  min-width: 0;
+}
+
+.tech-preview-heading-row .eyebrow {
+  margin: 0 0 8px;
+  font-size: 11px;
+}
+
+.tech-preview-heading-row h2 {
+  margin: 0;
+  font-size: clamp(28px, 4vw, 42px);
+  overflow-wrap: anywhere;
+}
+
+.tech-preview-badges {
+  display: flex;
+  flex: 0 1 46%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tech-source-badge,
+.tech-context-badge {
+  max-width: 100%;
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.tech-source-badge {
+  border: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--jelly) 7%, var(--stage-800));
+  color: var(--chalkdim);
+}
+
+.tech-context-badge {
+  flex: none;
+  background: color-mix(in srgb, var(--jelly) 13%, transparent);
+  color: var(--jelly);
+}
+
+.tech-prompt-copy,
+.tech-preview-empty {
+  margin: 20px 0;
+  color: var(--chalkdim);
+  font-size: 17px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.tech-hints-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0;
+  background: transparent;
+  color: var(--jelly);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.tech-concept-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 12px 0 22px;
+  padding: 0;
+  list-style: none;
+}
+
+.tech-concept-list li {
+  max-width: 100%;
+  padding: 7px 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--jelly) 8%, transparent);
+  color: var(--chalkdim);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.tech-duration-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  margin: 26px 0;
+  padding-top: 22px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.tech-duration-label {
+  color: var(--chalkdim);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.tech-duration-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tech-duration-group button {
+  min-width: 68px;
+  min-height: 40px;
+  padding: 0 13px;
+  border: 1.5px solid var(--line-soft);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--chalkdim);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.tech-duration-group button.is-selected {
+  border-color: var(--jelly);
+  background: color-mix(in srgb, var(--jelly) 14%, transparent);
+  color: var(--jelly);
+}
+
+.tech-start-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--jelly);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 19px;
+  box-shadow: var(--shadow-coral);
+}
+
+.tech-start-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.tech-start-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+  box-shadow: none;
+}
+
+@media (max-width: 820px) {
+  html[data-theme] .tech-practice-page .tech-hero.home-hero.hero {
+    padding-top: 132px;
+    padding-bottom: 28px;
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero .scene-roles.ask {
+    flex-wrap: wrap;
+    border-radius: 34px;
+    padding: 14px;
+  }
+
+  .tech-spin-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-basis: 100%;
+    width: 100%;
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero .tech-spin-controls .line {
+    flex-basis: auto;
+    width: 100%;
+    padding-inline: 0;
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero .scene-actions {
+    display: flex;
+    flex-basis: 100%;
+    width: 100%;
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero .scene-actions .fat {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 680px) {
+  .tech-back-button {
+    top: 70px;
+    left: 14px;
+    max-width: calc(100% - 28px);
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero.home-hero.hero {
+    min-height: auto;
+    padding: 126px 14px 28px;
+    gap: 12px;
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero .tech-spin-controls .scene-select-chip {
+    max-width: none;
+    padding: 7px 10px 7px 12px;
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero .tech-spin-controls .scene-select-value {
+    font-size: 16px;
+  }
+
+  .tech-curriculum {
+    padding-top: 38px;
+    padding-bottom: 44px;
+  }
+
+  .tech-step {
+    padding: 24px 0;
+  }
+
+  .tech-step-heading {
+    gap: 11px;
+  }
+
+  .tech-step-number {
+    flex-basis: 32px;
+    width: 32px;
+    height: 32px;
+  }
+
+  .tech-track-card,
+  .tech-topic-card {
+    min-height: 0;
+  }
+
+  .tech-subtopic-card {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .tech-subtopic-card small {
+    flex: initial;
+  }
+
+  .tech-preview-heading-row,
+  .tech-duration-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .tech-preview-badges {
+    flex-basis: auto;
+    justify-content: flex-start;
+    max-width: 100%;
+  }
+
+  .tech-context-badge {
+    flex: initial;
+    white-space: normal;
+  }
+
+  .tech-duration-group {
+    width: 100%;
+  }
+
+  .tech-duration-group button {
+    flex: 1 1 70px;
+  }
+}
+
+@media (max-width: 460px) {
+  html[data-theme] .tech-practice-page .tech-hero .home-eyebrow {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+  }
+
+  .tech-spin-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero .tech-spin-controls .line {
+    justify-content: space-between;
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero .tech-spin-controls .scene-select-chip {
+    flex: 0 1 74%;
+    max-width: 74%;
+  }
+
+  html[data-theme] .tech-practice-page .tech-hero .scene-actions .fat {
+    padding-inline: 12px;
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tech-practice-page .scene-word,
+  .tech-practice-page .hero-swap-btn,
+  .tech-practice-page .swap-icon,
+  .tech-practice-page .scene-prompt-pill,
+  .tech-practice-page .scene-prompt-dot,
+  .tech-practice-page .scene-prompt-item,
+  .tech-track-card,
+  .tech-topic-card,
+  .tech-subtopic-card,
+  .tech-start-button {
+    animation: none !important;
+    transition: none !important;
+  }
+}

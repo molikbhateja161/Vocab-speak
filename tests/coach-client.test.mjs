@@ -64,3 +64,63 @@ test("Groq transcription leaves the app default key to the server", async () => 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("tech coaching sends bounded context while general coaching keeps its original body", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      json: async () => ({
+        score: 88.4,
+        onTopic: true,
+        suggestions: ["Explain the trade-off.", "Add a concrete failure example."],
+        model: "test-model",
+        rubricVersion: "tech-test",
+        requestId: "12345678-1234-4234-8234-123456789abc",
+      }),
+    };
+  };
+  const base = {
+    supabase: null,
+    transcript: "Wildcards support flexible APIs.",
+    topic: "Generics & Wildcards",
+    topicPrompt: "Explain generics and wildcards.",
+    difficulty: "intermediate",
+    requestId: "12345678-1234-4234-8234-123456789abc",
+  };
+  const techContext = {
+    track: "Java",
+    levelLabel: "Intermediate",
+    topicTitle: "Collections & Generics",
+    subtopicTitle: "Generics & Wildcards",
+    expectedConcepts: ["type erasure", "producer extends consumer super"],
+  };
+  try {
+    await evaluateTranscript(base);
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      transcript: base.transcript,
+      topic: base.topic,
+      topicPrompt: base.topicPrompt,
+      difficulty: base.difficulty,
+      requestId: base.requestId,
+    });
+
+    const result = await evaluateTranscript({ ...base, mode: "tech", techContext });
+    assert.deepEqual(JSON.parse(calls[1].options.body), {
+      transcript: base.transcript,
+      topic: base.topic,
+      topicPrompt: base.topicPrompt,
+      difficulty: base.difficulty,
+      requestId: base.requestId,
+      mode: "tech",
+      techContext,
+    });
+    assert.equal(result.score, 88);
+    assert.equal(result.rubricVersion, "tech-test");
+    assert.deepEqual(result.suggestions, ["Explain the trade-off.", "Add a concrete failure example."]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

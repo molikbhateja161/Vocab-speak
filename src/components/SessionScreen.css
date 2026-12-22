@@ -14,6 +14,26 @@
   }
 }
 
+.session-jelly-stage {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  gap: 0.65rem;
+}
+
+.session-jelly-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+.session-jelly {
+  position: relative;
+  width: 100%;
+  height: clamp(235px, 32svh, 300px);
+}
+
 .session-head {
   width: 100%;
   max-width: 36rem;

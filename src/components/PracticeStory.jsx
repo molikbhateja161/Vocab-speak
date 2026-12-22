@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import GooPill from "./GooPill.jsx";
 import JellyScene from "./JellyScene.jsx";
 import JigglyText from "./JigglyText.jsx";
@@ -21,12 +21,62 @@ const steps = [
   },
 ];
 
+const STEP_SCROLL_STOPS = [0.1, 0.48, 0.86];
+
+export function stepForScrollProgress(progress) {
+  if (progress < 0.28) return 0;
+  if (progress < 0.68) return 1;
+  return 2;
+}
+
 export default function PracticeStory() {
   const [step, setStep] = useState(0);
+  const sectionRef = useRef(null);
   const current = steps[step];
 
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof window === "undefined") return undefined;
+
+    const updateFromScroll = () => {
+      const scrollable = el.offsetHeight - window.innerHeight;
+      if (scrollable <= 120) return;
+      const rect = el.getBoundingClientRect();
+      const progress = Math.max(0, Math.min(1, -rect.top / scrollable));
+      el.style.setProperty("--story-progress", progress.toFixed(3));
+      const nextStep = stepForScrollProgress(progress);
+      setStep((prev) => (prev === nextStep ? prev : nextStep));
+    };
+
+    updateFromScroll();
+    window.addEventListener("scroll", updateFromScroll, { passive: true });
+    window.addEventListener("resize", updateFromScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", updateFromScroll);
+      window.removeEventListener("resize", updateFromScroll);
+    };
+  }, []);
+
+  const chooseStep = (index) => {
+    setStep(index);
+    const el = sectionRef.current;
+    if (!el || typeof window === "undefined") return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const scrollable = el.offsetHeight - window.innerHeight;
+    if (!reduced && scrollable > 120) {
+      const targetTop = window.scrollY + el.getBoundingClientRect().top + scrollable * STEP_SCROLL_STOPS[index];
+      window.scrollTo?.({ top: targetTop, behavior: "smooth" });
+    }
+  };
+
   return (
-    <section id="practice-loop" className="practice-story" aria-labelledby="story-title" data-step={step}>
+    <section
+      ref={sectionRef}
+      id="practice-loop"
+      className="practice-story"
+      aria-labelledby="story-title"
+      data-step={step}
+    >
       <div className="story-pin">
         <div className="tale">
           <p className="eyebrow">THE PRACTICE LOOP</p>
@@ -41,7 +91,7 @@ export default function PracticeStory() {
                   <button
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setStep(index)}
+                    onClick={() => chooseStep(index)}
                   >
                     <span className="story-num">{String(index + 1).padStart(2, "0")}</span>
                     <span className="story-copy">

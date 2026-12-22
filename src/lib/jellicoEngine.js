@@ -511,12 +511,12 @@ precision highp sampler3D;
 in vec2 vN;
 out vec4 o;
 
-layout(std140) uniform Jelly { vec4 J[208]; };
+layout(std140) uniform Jelly { vec4 J[234]; };
 #define B(i,k) J[(i)*18+(k)]
 #define BOUND(i) B(i,12)
 #define SIG(i) B(i,13)
 #define SCA(i) B(i,14)
-#define BUB(i,k) J[144+(i)*8+(k)]
+#define BUB(i,k) J[162+(i)*8+(k)]
 
 uniform int uN, uBN, uRN;
 uniform vec4 uBr[42];
@@ -841,7 +841,7 @@ export class JellicoSceneController {
       pace: [0.21, 0.15, -0.18, 0.12, 0.25][i],
       size: 1,
     }));
-    this.block = new Float32Array(832);
+    this.block = new Float32Array(936);
     this.slots = Array(TEX_SLOTS[0] * TEX_SLOTS[1] * TEX_SLOTS[2]).fill(null);
     this.used = this.slots.map(() => 0);
     this.clock = 0;
@@ -863,7 +863,9 @@ export class JellicoSceneController {
     this.soundOn = false;
     this.active = false;
     this.levelRef = opts.levelRef;
+    this.onSplitFrame = opts.onSplitFrame;
     this.splitMode = false;
+    this.splitLabels = [];
     this.visible = true;
     this.destroyed = false;
     this.raf = 0;
@@ -1018,23 +1020,48 @@ export class JellicoSceneController {
 
   layoutHomes() {
     const sc = Math.min(1.08, Math.max(0.58, (Math.min(this.w, this.h) * 0.44) / Math.max(1, this.unit)));
-    this.core.home = [0, 0, 0];
-    this.core.size = sc * (this.splitMode ? 0.78 : 1.0);
     const mates = this.bodies.filter((b) => !b.off && !b.isBoot && b !== this.core);
+    this.core.home = [0, 0, 0];
+    this.core.size = sc * (this.splitMode ? (this.splitLabels.length ? 0.68 : 0.78) : 1.0);
     const aspect = this.w / Math.max(1, this.h);
-    const spreadX = Math.min(1.75, Math.max(0.95, aspect * 0.85)) * sc;
-    const spreadY = 0.86 * sc;
-    const offsets = [
-      [-spreadX, spreadY * 0.75, 0.3],
-      [spreadX, spreadY * 0.75, 0.3],
-      [-spreadX * 0.92, -spreadY * 0.75, 0.3],
-      [spreadX * 0.92, -spreadY * 0.75, 0.3],
-    ];
-    mates.forEach((m, idx) => {
-      const off = offsets[idx % offsets.length];
-      m.home = [off[0], off[1], off[2]];
-      m.size = sc * 0.42;
-    });
+    const halfW = this.w / 2 / Math.max(1, this.unit);
+    const halfH = this.h / 2 / Math.max(1, this.unit);
+
+    if (this.splitLabels.length) {
+      const rx = Math.min(2.38 * sc, Math.max(0.9 * sc, halfW * 0.62));
+      const ry = Math.min(1.04 * sc, Math.max(0.58 * sc, halfH * 0.56));
+      // Stable monotonic slots so previously revealed bubbles never jump when new ones are added.
+      const stableOffsets = [
+        [-rx * 0.96, 0.62 * ry, 0.22],
+        [rx * 0.96, 0.62 * ry, 0.22],
+        [-rx * 0.88, -0.66 * ry, 0.24],
+        [-rx * 1.08, 0.0, 0.28],
+        [rx * 1.08, 0.0, 0.28],
+        [rx * 0.68, -0.68 * ry, 0.24],
+        [0, 0.9 * ry, 0.3],
+        [-rx * 0.14, -0.9 * ry, 0.3],
+      ];
+      const pieceSize = sc * 0.42;
+      mates.forEach((m, idx) => {
+        const off = stableOffsets[idx % stableOffsets.length];
+        m.home = [off[0], off[1], off[2]];
+        m.size = pieceSize;
+      });
+    } else {
+      const spreadX = Math.min(1.75, Math.max(0.95, aspect * 0.85)) * sc;
+      const spreadY = 0.86 * sc;
+      const offsets = [
+        [-spreadX, spreadY * 0.75, 0.3],
+        [spreadX, spreadY * 0.75, 0.3],
+        [-spreadX * 0.92, -spreadY * 0.75, 0.3],
+        [spreadX * 0.92, -spreadY * 0.75, 0.3],
+      ];
+      mates.forEach((m, idx) => {
+        const off = offsets[idx % offsets.length];
+        m.home = [off[0], off[1], off[2]];
+        m.size = sc * 0.42;
+      });
+    }
     for (const b of this.bodies) {
       if (b.off) {
         b.home = [this.core.home[0] + b.off[0], this.core.home[1] + b.off[1], b.off[2]];
@@ -1145,35 +1172,96 @@ export class JellicoSceneController {
     this.castTweens.set(body, kills);
   }
 
-  async setSplit(wantSplit) {
-    if (this.splitMode === !!wantSplit) return;
+  emitSplitFrame() {
+    if (!this.onSplitFrame) return;
+    if (!this.splitLabels.length) {
+      this.onSplitFrame([]);
+      return;
+    }
+    const mates = this.bodies.filter((b) => b !== this.core && !b.off && !b.isBoot && b.keyword != null);
+    const positions = mates.map((m) => {
+      const [sx, sy] = this.project(m.at);
+      const pxScale = (this.unit * CAM_Z) / Math.max(0.5, CAM_Z - m.at[2]);
+      return {
+        keyword: m.keyword,
+        x: sx,
+        y: sy,
+        radius: m.scale * pxScale,
+        part: m.part,
+        flavour: m.flavour,
+      };
+    });
+    this.onSplitFrame(positions);
+  }
+
+  async setSplit(wantSplit, labels = []) {
+    const cleanLabels = wantSplit ? labels.filter((word) => typeof word === "string" && word.trim()).slice(0, 8) : [];
+    const nextLabels = cleanLabels;
+    const sameMode = this.splitMode === !!wantSplit;
+    const sameLabels =
+      nextLabels.length === this.splitLabels.length &&
+      nextLabels.every((word, idx) => word === this.splitLabels[idx]);
+    if (sameMode && sameLabels) return;
+
     this.splitMode = !!wantSplit;
+    this.splitLabels = nextLabels;
+
     if (this.splitMode) {
-      const specs = [
-        { id: "m0", mold: "chat", flavour: "strawberry" },
-        { id: "m1", mold: "chart", flavour: "lemon" },
-        { id: "m2", mold: "bulb", flavour: "mint" },
-        { id: "m3", mold: "heart", flavour: "grape" },
-      ];
-      this.core.squash(2.0);
-      jellySound.pop(0.8);
-      this.layoutHomes();
+      const specs = nextLabels.length
+        ? nextLabels.map((keyword, i) => ({
+            id: `kw${i}`,
+            mold: "ball",
+            flavour: ["strawberry", "blueberry", "grape", "mint", "orange", "strawberry"][i % 6],
+            keyword,
+          }))
+        : [
+            { id: "m0", mold: "chat", flavour: "strawberry", keyword: null },
+            { id: "m1", mold: "chart", flavour: "lemon", keyword: null },
+            { id: "m2", mold: "bulb", flavour: "mint", keyword: null },
+            { id: "m3", mold: "heart", flavour: "grape", keyword: null },
+          ];
+
+      const existingMates = this.bodies.filter((b) => b !== this.core && !b.off && !b.isBoot);
+      const excess = existingMates.slice(specs.length);
+      if (excess.length) {
+        await Promise.all(excess.map((m) => this.absorbBody(m)));
+      }
+      if (!this.splitMode || this.destroyed) return;
+
+      const retained = this.bodies.filter((b) => b !== this.core && !b.off && !b.isBoot);
+      let spawned = 0;
       for (let i = 0; i < specs.length; i++) {
         const s = specs[i];
+        if (retained[i]) {
+          retained[i].keyword = s.keyword;
+          retained[i].open = s.keyword ? 0 : 1;
+          if (retained[i].flavour !== s.flavour) this.paint(retained[i], s.flavour, 0.3);
+          continue;
+        }
         const b = new JellyBody(s.id, BASE_CAST);
         b.pos = [...this.core.pos];
         b.part = 0.25;
         b.busy = 0.9;
+        b.keyword = s.keyword;
+        if (s.keyword) b.open = 0;
         this.bodies.push(b);
         this.paint(b, s.flavour);
         this.layoutHomes();
         this.strand(this.core, b, this.core.scale * 0.28, b.size * 0.45, 0.45);
-        this.tweens.to(b, { part: 1 }, { duration: 0.55, delay: i * 0.06, ease: "back.out" });
+        this.tweens.to(b, { part: 1 }, { duration: 0.55, delay: spawned * 0.06, ease: "back.out" });
         this.become(b, s.mold, s.flavour);
+        spawned += 1;
       }
-    } else {
-      const mates = this.bodies.filter((b) => b !== this.core && !b.off);
+      if (spawned > 0) {
+        this.core.squash(2.0);
+        jellySound.pop(0.8);
+      }
       this.layoutHomes();
+      this.emitSplitFrame();
+    } else {
+      const mates = this.bodies.filter((b) => b !== this.core && !b.off && !b.isBoot);
+      this.layoutHomes();
+      this.emitSplitFrame();
       await Promise.all(mates.map((m) => this.absorbBody(m)));
       this.core.squash(-2.0);
     }
@@ -1615,6 +1703,7 @@ export class JellicoSceneController {
     this.aimCamera(calm);
     if (this.gl) this.drawGL();
     else if (this.ctx2d) this.draw2D();
+    this.emitSplitFrame();
 
     this.raf = requestAnimationFrame(this.frame);
   };
@@ -1679,7 +1768,7 @@ export class JellicoSceneController {
       block[ptr++] = d;
     };
 
-    for (const b of this.bodies.slice(0, 8)) {
+    for (const b of this.bodies.slice(0, 9)) {
       const { mi, rot, q, at } = b;
       const sc = b.scale;
       for (let i = 0; i < 3; i++) {
@@ -1724,7 +1813,7 @@ export class JellicoSceneController {
       const projZ = (-WALL_Z - eye[2]) / (at[2] - eye[2]);
       push4(eye[0] + (at[0] - eye[0]) * projZ + 0.22 * sc, eye[1] + (at[1] - eye[1]) * projZ - 0.42 * sc, Math.max(sc * projZ * 1.3, 0.01), 0.5 * Math.min(1, sc * 1.6));
 
-      const bubOff = (144 + this.bodies.indexOf(b) * 8) * 4;
+      const bubOff = (162 + this.bodies.indexOf(b) * 8) * 4;
       for (let i = 0; i < 8; i++) {
         const bp = warp(b.fromCast([b.bub[i * 4], b.bub[i * 4 + 1], b.bub[i * 4 + 2]]));
         block.set([bp[0], bp[1], bp[2], b.bubbleSize(i)], bubOff + i * 4);
@@ -1774,7 +1863,7 @@ export class JellicoSceneController {
 
     const { p: prog, u } = this.main;
     gl.useProgram(prog);
-    gl.uniform1i(u.uN, Math.min(this.bodies.length, 8));
+    gl.uniform1i(u.uN, Math.min(this.bodies.length, 9));
     gl.uniform1i(u.uVol, 0);
     gl.uniform3fv(u.uL, LIGHT_DIR);
     gl.uniform1f(u.uWave, this.core.wave);
@@ -1899,27 +1988,29 @@ export class JellicoSceneController {
 
       // Eyes
       const eyeInfo = b.eyes();
-      const er = Math.max(2.5, eyeInfo.r * r);
-      for (const ep of eyeInfo.at) {
-        const ex = ep[0] * r * 1.15;
-        const ey = -ep[1] * r * 1.15;
-        const eh = er / (0.76 + 8.24 * b.blink);
-        if (b.happy > 0.5) {
-          ctx.strokeStyle = "#1d060e";
-          ctx.lineWidth = Math.max(2, er * 0.38);
-          ctx.beginPath();
-          ctx.arc(ex, ey + er * 0.3, er * 0.85, Math.PI * 1.15, Math.PI * 1.85);
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = "#1d060e";
-          ctx.beginPath();
-          ctx.ellipse(ex, ey, er, eh, 0, 0, Math.PI * 2);
-          ctx.fill();
-          if (b.blink < 0.4) {
-            ctx.fillStyle = "#ffffff";
+      if (eyeInfo.r > 0.001) {
+        const er = Math.max(2.5, eyeInfo.r * r);
+        for (const ep of eyeInfo.at) {
+          const ex = ep[0] * r * 1.15;
+          const ey = -ep[1] * r * 1.15;
+          const eh = er / (0.76 + 8.24 * b.blink);
+          if (b.happy > 0.5) {
+            ctx.strokeStyle = "#1d060e";
+            ctx.lineWidth = Math.max(2, er * 0.38);
             ctx.beginPath();
-            ctx.ellipse(ex - er * 0.35, ey - eh * 0.4, er * 0.34, eh * 0.34, 0, 0, Math.PI * 2);
+            ctx.arc(ex, ey + er * 0.3, er * 0.85, Math.PI * 1.15, Math.PI * 1.85);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = "#1d060e";
+            ctx.beginPath();
+            ctx.ellipse(ex, ey, er, eh, 0, 0, Math.PI * 2);
             ctx.fill();
+            if (b.blink < 0.4) {
+              ctx.fillStyle = "#ffffff";
+              ctx.beginPath();
+              ctx.ellipse(ex - er * 0.35, ey - eh * 0.4, er * 0.34, eh * 0.34, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
       }
@@ -1936,6 +2027,22 @@ export class JellicoSceneController {
   }
   setActive(v) {
     this.active = !!v;
+  }
+  scrollDrag(impulse) {
+    if (this.paused || this.calm || this.destroyed || !Number.isFinite(impulse)) return;
+    const kick = clamp(impulse, -0.35, 0.35);
+    if (Math.abs(kick) < 0.002) return;
+    const core = this.core;
+    if (core && !core.held) {
+      core.vel[1] += kick * 2.1;
+      core.squash(-kick * 1.15);
+    }
+    for (const b of this.bodies) {
+      if (b !== core && !b.held && !b.isBoot) {
+        b.vel[1] += kick * (b.off ? 1.8 : 1.35);
+        b.pitch.v += -kick * 2.4;
+      }
+    }
   }
 
   setPicking(v) {

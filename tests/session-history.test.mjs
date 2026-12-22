@@ -26,3 +26,44 @@ test("saving a session surfaces a friendly schema error and keeps duplicate save
   }) };
   assert.equal(await savePracticeSession(duplicate, "user", { id: 1, title: "Topic" }, result, {}), result.requestId);
 });
+
+test("tech sessions keep the existing history schema and topic metadata", async () => {
+  const inserts = [];
+  const client = {
+    from(table) {
+      assert.equal(table, "practice_sessions");
+      return {
+        insert(payload) {
+          inserts.push(payload);
+          return { select: () => ({ single: async () => ({ data: { id: payload.id }, error: null }) }) };
+        },
+      };
+    },
+  };
+  const topic = {
+    id: "tech-java-beginner-oop-fundamentals-encapsulation",
+    title: "Encapsulation",
+    prompt: "Explain encapsulation with a production example.",
+    category: "tech",
+    difficulty: "beginner",
+  };
+  const result = {
+    requestId: "22222222-2222-4222-8222-222222222222",
+    transcript: "Private state protects invariants.",
+    durationSeconds: 90.4,
+  };
+  assert.equal(await savePracticeSession(client, "user-1", topic, result, { wordCount: 5, annotated: { tokens: [] } }), result.requestId);
+  assert.deepEqual(inserts, [{
+    id: result.requestId,
+    user_id: "user-1",
+    topic_id: topic.id,
+    topic_title: "Encapsulation",
+    topic_prompt: topic.prompt,
+    topic_category: "tech",
+    topic_difficulty: "beginner",
+    transcript: result.transcript,
+    duration_seconds: 90,
+    metrics: { wordCount: 5 },
+    metrics_version: 2,
+  }]);
+});

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import TimerRing from "./TimerRing.jsx";
-import KeywordHelper, { REVEAL_BATCH } from "./KeywordHelper.jsx";
+import { KeywordHelperPill, MAX_SPLIT_WORDS, REVEAL_BATCH } from "./KeywordHelper.jsx";
 import SpeechWaves from "./SpeechWaves.jsx";
 import JellyScene from "./JellyScene.jsx";
 import WhisperModelStatus from "./WhisperModelStatus.jsx";
@@ -56,6 +56,8 @@ function providerHint(provider) {
   switch (provider) {
     case "whisper.cpp":
       return "Whisper Base downloads and initializes in the background before you speak, then stays cached in this browser.";
+    case "gemini-transcribe":
+      return "Audio is sent to Gemini Transcribe 1 after you finish. The app's server key is used by default; add a personal key in Settings to override it.";
     case "groq-whisper":
       return "Audio is sent to Groq after you finish. The app's server key is used by default; add a personal key in Settings to override it.";
     default:
@@ -68,10 +70,12 @@ export default function SessionScreen({
   targetSeconds,
   onFinish,
   onExit,
+  backLabel = "Back to prompts",
   transcriptionProvider = "browser",
   onTranscriptionProvider = () => {},
   whisperModel,
   onRetryWhisper,
+  geminiApiKey,
   groqApiKey,
   supabase = null,
   onOpenSettings,
@@ -79,6 +83,7 @@ export default function SessionScreen({
 }) {
   const [elapsed, setElapsed] = useState(0);
   const [revealedCount, setRevealedCount] = useState(0);
+  const [maxRevealedCount, setMaxRevealedCount] = useState(0);
   const [running, setRunning] = useState(false);
   const [starting, setStarting] = useState(false);
   const [countdown, setCountdown] = useState(null); // null | 3 | 2 | 1
@@ -241,7 +246,7 @@ export default function SessionScreen({
     const rawAudioBlob = await speech.finishAudio();
     const audioSamples = audio.stop();
     const [finalSpeech, playbackAudio] = await Promise.all([
-      speech.stop({ groqApiKey, supabase }),
+      speech.stop({ geminiApiKey, groqApiKey, supabase }),
       rawAudioBlob ? preparePlaybackAudio(rawAudioBlob, 0) : Promise.resolve({ playbackBlob: null, duration: null, samples: null }),
     ]);
     if (runId !== sessionRunRef.current) return;
@@ -270,7 +275,7 @@ export default function SessionScreen({
     onFinish({
         transcript: full,
         durationSeconds,
-        keywordsRevealed: revealedCount,
+        keywordsRevealed: maxRevealedCount,
         audioSamples,
         playbackSamples,
         audioBlob: playbackAudio.playbackBlob ?? finalSpeech.audioBlob ?? null,
@@ -287,7 +292,17 @@ export default function SessionScreen({
       });
   };
 
-  const revealKeywords = () => setRevealedCount((c) => Math.min(c + REVEAL_BATCH, topic.keywords.length));
+  const revealKeywords = () => {
+    setRevealedCount((c) => {
+      const next = Math.min(c + REVEAL_BATCH, topic.keywords.length);
+      setMaxRevealedCount((max) => Math.max(max, next));
+      return next;
+    });
+  };
+  const hideKeywords = () => setRevealedCount(0);
+  const visibleKeywords = topic.keywords?.length
+    ? topic.keywords.slice(0, Math.min(revealedCount, MAX_SPLIT_WORDS))
+    : [];
 
   const currentProvider = transcriptionProviders.find((provider) => provider.id === transcriptionProvider);
   const isActive = running || finishing;
@@ -347,13 +362,33 @@ export default function SessionScreen({
         </div>
       )}
       <div className="session-toolbar">
-        <button onClick={onExit} className="back-link"><span aria-hidden="true">←</span> Back to prompts</button>
+        <button onClick={onExit} className="back-link"><span aria-hidden="true">←</span> {backLabel}</button>
         <p className="session-step"><span /> SPEAKING SESSION <b>01</b></p>
       </div>
 
       <div className="session-layout">
         <section className="session-main">
-          <div className="session-jelly"><JellyScene category={topic.category} active={isActive || starting} levelRef={audio.levelRef} /></div>
+          <div className="session-jelly-stage">
+            {topic.keywords?.length > 0 && (
+              <div className="session-jelly-top">
+                <KeywordHelperPill
+                  keywords={topic.keywords}
+                  revealedCount={revealedCount}
+                  onReveal={revealKeywords}
+                  onHide={hideKeywords}
+                />
+              </div>
+            )}
+            <div className="session-jelly">
+              <JellyScene
+                category={topic.category}
+                active={isActive || starting}
+                split={visibleKeywords.length > 0}
+                splitLabels={visibleKeywords}
+                levelRef={audio.levelRef}
+              />
+            </div>
+          </div>
           <div className="session-head">
             <p className="eyebrow">TODAY’S PROMPT</p>
             <h1 className="session-title">{topic.title}</h1>
@@ -450,17 +485,6 @@ export default function SessionScreen({
               )}
             </div>
           )}
-
-          <div className="session-keywords">
-            <div className="session-keywords-heading">
-              <div>
-                <p className="eyebrow">IN CASE YOU GET STUCK</p>
-                <h2>Keep a few words nearby</h2>
-              </div>
-              <span>OPTIONAL</span>
-            </div>
-            <KeywordHelper keywords={topic.keywords} revealedCount={revealedCount} onReveal={revealKeywords} />
-          </div>
 
           {micNotice && (
             <div className="session-provider-warning" role="status">

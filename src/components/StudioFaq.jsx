@@ -10,7 +10,7 @@ const FAQS = [
   },
   {
     q: "Which speech engine should I use?",
-    a: "Browser speech gives instant captions right away. Whisper Base runs completely on-device once cached, while Groq Whisper offers higher accuracy when you want deeper transcript fidelity.",
+    a: "Browser speech gives instant captions right away. Whisper Base runs completely on-device once cached, while Gemini Transcribe 1 and Groq Whisper offer higher accuracy when you want deeper transcript fidelity.",
   },
   {
     q: "Can I practice with my own topics?",
@@ -28,7 +28,7 @@ export default function StudioFaq({ onStart, onOpenDeck, onOpenCustomTopics, onO
   return (
     <>
       <section id="questions" className="questions" aria-labelledby="faq-title">
-        <div className="questions-left">
+        <div className="questions-left scroll-reveal">
           <p className="eyebrow">GOOD TO KNOW</p>
           <h2 id="faq-title" aria-label="Fair questions.">
             <JigglyText text="Fair questions." />
@@ -43,7 +43,11 @@ export default function StudioFaq({ onStart, onOpenDeck, onOpenCustomTopics, onO
           {FAQS.map((item, idx) => {
             const isOpen = openIndex === idx;
             return (
-              <div key={item.q} className={`answer ${isOpen ? "on" : ""}`}>
+              <div
+                key={item.q}
+                className={`answer scroll-reveal ${isOpen ? "on" : ""}`}
+                style={{ "--reveal-delay": `${idx * 70}ms` }}
+              >
                 <GooPill most={34} />
                 <h3>
                   <button
@@ -66,7 +70,7 @@ export default function StudioFaq({ onStart, onOpenDeck, onOpenCustomTopics, onO
         </div>
       </section>
 
-      <section className="closing-cta" aria-labelledby="closing-title">
+      <section className="closing-cta scroll-reveal" aria-labelledby="closing-title">
         <p className="eyebrow">READY WHEN YOU ARE</p>
         <h2 id="closing-title" aria-label="Take the stage.">
           <JigglyText text="Take the stage." />
@@ -90,7 +94,7 @@ export default function StudioFaq({ onStart, onOpenDeck, onOpenCustomTopics, onO
           <button type="button" onClick={onOpenSettings}>Studio settings</button>
         </nav>
         <p>
-          <b>vocab speak</b> — a daily speaking studio · 120 curated prompts · 3 transcription engines
+          <b>vocab speak</b> — a daily speaking studio · 120 curated prompts · 4 transcription engines
         </p>
       </footer>
     </>

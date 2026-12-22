@@ -2,10 +2,29 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSpeechRecognition } from "./useSpeechRecognition.js";
 import {
   assertWhisperEnvironment,
+  transcribeWithGemini,
   transcribeWithGroq,
   transcribeWithWhisper,
   transcriptionProviders,
 } from "../lib/transcription.js";
+
+const AFTER_SESSION_STATUS = {
+  "whisper.cpp": {
+    preview: "Live captions via browser speech — Whisper refines after you finish.",
+    record: "Recording on this device; Whisper transcribes after you finish.",
+    finish: "Preparing local transcription…",
+  },
+  "gemini-transcribe": {
+    preview: "Live captions via browser speech — Gemini Transcribe 1 refines after you finish.",
+    record: "Recording for Gemini Transcribe 1; transcription runs after you finish.",
+    finish: "Sending audio to Gemini Transcribe 1…",
+  },
+  "groq-whisper": {
+    preview: "Live captions via browser speech — Groq transcribes after you finish.",
+    record: "Recording for Groq; transcription runs after you finish.",
+    finish: "Sending audio to Groq…",
+  },
+};
 
 function bestRecorderType() {
   if (typeof MediaRecorder === "undefined") return "";
@@ -149,13 +168,8 @@ export function useTranscription() {
     const previewStarted = canPreviewLive ? browser.start(startTimeRef.current, { preserve: false }) : false;
     previewActiveRef.current = previewStarted;
     setUsingLivePreview(previewStarted);
-    setStatus(provider === "whisper.cpp"
-      ? (previewStarted
-        ? "Live captions via browser speech — Whisper refines after you finish."
-        : "Recording on this device; Whisper transcribes after you finish.")
-      : (previewStarted
-        ? "Live captions via browser speech — Groq transcribes after you finish."
-        : "Recording for Groq; transcription runs after you finish."));
+    const afterMeta = AFTER_SESSION_STATUS[provider] || AFTER_SESSION_STATUS["groq-whisper"];
+    setStatus(previewStarted ? afterMeta.preview : afterMeta.record);
   }, [browser, stopRecorderSilently]);
 
   const finishInput = useCallback(() => {
@@ -181,7 +195,7 @@ export function useTranscription() {
     }
   }, []);
 
-  const stop = useCallback(async ({ groqApiKey, supabase = null } = {}) => {
+  const stop = useCallback(async ({ geminiApiKey, groqApiKey, supabase = null } = {}) => {
     const provider = providerRef.current;
     const audioOffsetSeconds = audioOffsetRef.current;
     if (provider === "browser") {
@@ -192,10 +206,11 @@ export function useTranscription() {
       setFinalTranscript(result.transcript);
       return { ...result, audioBlob, audioOffsetSeconds };
     }
+    const afterMeta = AFTER_SESSION_STATUS[provider] || AFTER_SESSION_STATUS["groq-whisper"];
     setTranscribing(true);
-    setStatus(provider === "whisper.cpp" ? "Preparing local transcription…" : "Sending audio to Groq…");
+    setStatus(afterMeta.finish);
     const runId = generationRef.current;
-    const requestController = provider === "groq-whisper" ? new AbortController() : null;
+    const requestController = provider === "whisper.cpp" ? null : new AbortController();
     requestControllerRef.current = requestController;
     const wasPreviewing = previewActiveRef.current;
     previewActiveRef.current = false;
@@ -208,7 +223,9 @@ export function useTranscription() {
           ? transcribeWithWhisper(blob, (message) => {
             if (runId === generationRef.current) setStatus(message);
           })
-          : transcribeWithGroq(blob, groqApiKey, requestController.signal, supabase),
+          : provider === "gemini-transcribe"
+            ? transcribeWithGemini(blob, geminiApiKey, requestController.signal, supabase)
+            : transcribeWithGroq(blob, groqApiKey, requestController.signal, supabase),
         previewStopPromise,
       ]);
       if (runId !== generationRef.current) {

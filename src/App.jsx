@@ -7,6 +7,7 @@ import JellyScene from "./components/JellyScene.jsx";
 import JigglyText from "./components/JigglyText.jsx";
 import PracticeStory from "./components/PracticeStory.jsx";
 import StudioFaq from "./components/StudioFaq.jsx";
+import TechPracticePage from "./components/TechPracticePage.jsx";
 import CustomTopicModal from "./components/CustomTopicModal.jsx";
 import AuthModal from "./components/AuthModal.jsx";
 import SettingsModal from "./components/SettingsModal.jsx";
@@ -14,6 +15,7 @@ import { useLocalStorage } from "./hooks/useLocalStorage.js";
 import { useAuth } from "./hooks/useAuth.js";
 import { useTheme } from "./hooks/useTheme.js";
 import { useAnimatedFavicon } from "./hooks/useAnimatedFavicon.js";
+import { useScrollReveal } from "./hooks/useScrollReveal.js";
 import { savePracticeSession, saveSessionEvaluation } from "./lib/sessionHistory.js";
 import { saveSessionAudio } from "./lib/audioStorage.js";
 import { evaluateTranscript } from "./lib/coach.js";
@@ -70,10 +72,11 @@ const HERO_WORDS = {
 };
 
 export default function App() {
-  const [stage, setStage] = useState("select"); // select | session | results
+  const [stage, setStage] = useState("select"); // select | tech | session | results
   const [category, setCategory] = useState("all");
   const [difficulty, setDifficulty] = useState("all");
   const [topic, setTopic] = useState(() => getRandomTopic(TOPICS, {}));
+  const [practice, setPractice] = useState(null);
   const [sessionResult, setSessionResult] = useState(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -101,7 +104,7 @@ export default function App() {
   const [transcriptionProvider, setTranscriptionProvider] = useLocalStorage(
     "speakstage.transcriptionProvider",
     "browser",
-    (value) => ["browser", "whisper.cpp", "groq-whisper"].includes(value)
+    (value) => ["browser", "whisper.cpp", "gemini-transcribe", "groq-whisper"].includes(value)
   );
   useEffect(() => {
     try { window.localStorage.removeItem("vocabSpeak.geminiApiKey"); } catch { /* unavailable */ }
@@ -155,6 +158,7 @@ export default function App() {
   const [renderedStage, setRenderedStage] = useState(stage);
   const [leaving, setLeaving] = useState(false);
   useAnimatedFavicon({ category, active: renderedStage === "session" });
+  useScrollReveal(stageRef, renderedStage);
   const [booted, setBooted] = useState(() =>
     typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   );
@@ -213,8 +217,21 @@ export default function App() {
     }
   }, [combinedPool, category, difficulty, topic]);
   const targetSeconds = (DIFFICULTIES.find((d) => d.id === topic?.difficulty)?.minutes ?? 3) * 60;
+  const activeTopic = practice?.topic ?? topic;
+  const activeTargetSeconds = practice?.targetSeconds ?? targetSeconds;
   const selectedProvider = transcriptionProviders.find((provider) => provider.id === transcriptionProvider)
     || transcriptionProviders[0];
+
+  const startGeneralSession = () => {
+    if (!topic) return;
+    setPractice({ topic, targetSeconds, mode: "general", techContext: null });
+    setStage("session");
+  };
+
+  const startTechSession = ({ topic: techTopic, targetSeconds: techTargetSeconds, techContext }) => {
+    setPractice({ topic: techTopic, targetSeconds: techTargetSeconds, mode: "tech", techContext });
+    setStage("session");
+  };
 
   const pickTopic = async (opts = {}) => {
     const nextCategory = opts.category ?? category;
@@ -309,6 +326,8 @@ export default function App() {
       difficulty: sessionTopic.difficulty,
       geminiApiKey,
       requestId: result.requestId,
+      mode: practice?.mode ?? "general",
+      techContext: practice?.techContext ?? null,
     }).then(async (evaluation) => {
       if (coachRunRef.current === coachRun) setCoachingState({ status: "ready", evaluation });
       if (saved?.requestId === result.requestId && saved.userId === user?.id) {
@@ -373,7 +392,8 @@ export default function App() {
 
   const finishSession = (rawResult) => {
     const result = { ...rawResult, requestId: crypto.randomUUID() };
-    const stats = computeSessionStats(result, topic);
+    const sessionTopic = practice?.topic ?? topic;
+    const stats = computeSessionStats(result, sessionTopic);
     refineRunRef.current += 1;
     setRefineState({ status: "idle", message: "" });
     setSessionResult({ result, stats });
@@ -382,7 +402,7 @@ export default function App() {
     const saveRun = ++saveRunRef.current;
     if (user && supabase) {
       setHistorySaveState({ status: "saving" });
-      const promise = savePracticeSession(supabase, user.id, topic, result, stats);
+      const promise = savePracticeSession(supabase, user.id, sessionTopic, result, stats);
       savedSessionRef.current = { requestId: result.requestId, userId: user.id, promise };
       promise
         .then(() => {
@@ -397,7 +417,7 @@ export default function App() {
       savedSessionRef.current = null;
       setHistorySaveState({ status: "signed-out" });
     }
-    runCoaching(result, topic);
+    runCoaching(result, sessionTopic);
 
     const today = dateKey();
     const meaningfulPractice = result.durationSeconds >= 30 &&
@@ -413,6 +433,7 @@ export default function App() {
   const refineWithWhisper = async () => {
     if (!sessionResult || refineState.status === "loading") return;
     const { result } = sessionResult;
+    const sessionTopic = practice?.topic ?? topic;
     const sourceBlob = result.rawAudioBlob ?? result.audioBlob;
     if (!sourceBlob?.size) return;
     const run = ++refineRunRef.current;
@@ -438,11 +459,11 @@ export default function App() {
         transcriptionProvider: "whisper.cpp",
         transcriptionError: "",
       };
-      const updatedStats = computeSessionStats(updatedResult, topic);
+      const updatedStats = computeSessionStats(updatedResult, sessionTopic);
       setRefineState({ status: "idle", message: "" });
       setSessionResult({ result: updatedResult, stats: updatedStats });
       cacheRecording(updatedResult, updatedStats);
-      runCoaching(updatedResult, topic);
+      runCoaching(updatedResult, sessionTopic);
     } catch (error) {
       if (refineRunRef.current === run) {
         setRefineState({ status: "error", message: transcriptionErrorMessage(error) });
@@ -458,6 +479,7 @@ export default function App() {
       <Header
         onHome={() => goHome()}
         onOpenDeck={() => goHome("deck")}
+        onOpenTech={() => setStage("tech")}
         onOpenLoop={() => goHome("loop")}
         onOpenCustomTopics={() => setCustomModalOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -549,7 +571,7 @@ export default function App() {
                     <button
                       type="button"
                       className="fat hero-speak-btn"
-                      onClick={() => topic && setStage("session")}
+                      onClick={startGeneralSession}
                       disabled={!topic || spinning}
                     >
                       <span>Speak</span>
@@ -579,7 +601,7 @@ export default function App() {
             </section>
 
             <div className="home-layout">
-              <section className="practice-main" aria-labelledby="prompt-section-title">
+              <section className="practice-main scroll-reveal" aria-labelledby="prompt-section-title">
                 <div className="section-heading">
                   <div>
                     <p className="eyebrow">THE PROMPT DECK</p>
@@ -601,7 +623,7 @@ export default function App() {
                   spinDisplay={spinDisplay}
                   justLanded={justLanded}
                   onShuffle={() => pickTopic()}
-                  onStart={() => topic && setStage("session")}
+                  onStart={startGeneralSession}
                 />
                 <div className="custom-hint">
                   <span>Make the deck yours.</span>
@@ -612,7 +634,7 @@ export default function App() {
               </section>
 
               <aside className="practice-aside">
-                <section className="aside-card rhythm-card">
+                <section className="aside-card rhythm-card scroll-reveal" style={{ "--reveal-delay": "70ms" }}>
                   <p className="eyebrow">YOUR RHYTHM</p>
                   <div className="rhythm-number">
                     <strong>{streak > 0 ? streak : "—"}</strong>
@@ -629,7 +651,7 @@ export default function App() {
                     </button>
                   )}
                 </section>
-                <section className="aside-card provider-card">
+                <section className="aside-card provider-card scroll-reveal" style={{ "--reveal-delay": "140ms" }}>
                   <div className="provider-head">
                     <span className="jelly-bullet" aria-hidden="true" />
                     <p className="eyebrow">TRANSCRIPTION</p>
@@ -638,9 +660,11 @@ export default function App() {
                   <p className="aside-copy">
                     {selectedProvider.id === "whisper.cpp"
                       ? "On-device Whisper Base, prepared in the background."
-                      : selectedProvider.id === "groq-whisper"
-                        ? "Fast transcription after you finish."
-                        : "Live captions from your browser’s speech service."}
+                      : selectedProvider.id === "gemini-transcribe"
+                        ? "Gemini Transcribe 1 with word timestamps after you finish."
+                        : selectedProvider.id === "groq-whisper"
+                          ? "Fast transcription after you finish."
+                          : "Live captions from your browser’s speech service."}
                   </p>
                   {selectedProvider.id === "whisper.cpp" && (
                     <WhisperModelStatus
@@ -652,7 +676,7 @@ export default function App() {
                     Provider settings <span aria-hidden="true">↗</span>
                   </button>
                 </section>
-                <div className="aside-note">
+                <div className="aside-note scroll-reveal" style={{ "--reveal-delay": "210ms" }}>
                   <span className="aside-note-number">A NOTE</span>
                   <p>There’s no perfect answer here. The point is finding your own.</p>
                 </div>
@@ -660,7 +684,7 @@ export default function App() {
             </div>
             <PracticeStory />
             <StudioFaq
-              onStart={() => topic && setStage("session")}
+              onStart={startGeneralSession}
               onOpenDeck={() => goHome("deck")}
               onOpenCustomTopics={() => setCustomModalOpen(true)}
               onOpenSettings={() => setSettingsOpen(true)}
@@ -669,17 +693,23 @@ export default function App() {
           </main>
         )}
 
+        {renderedStage === "tech" && (
+          <TechPracticePage onBack={() => goHome("deck")} onStart={startTechSession} />
+        )}
+
         {renderedStage === "session" && (
           <Suspense fallback={<div className="stage-loading" aria-live="polite" />}>
             <SessionScreen
-              topic={topic}
-              targetSeconds={targetSeconds}
+              topic={activeTopic}
+              targetSeconds={activeTargetSeconds}
               onFinish={finishSession}
-              onExit={() => setStage("select")}
+              onExit={() => setStage(practice?.mode === "tech" ? "tech" : "select")}
+              backLabel={practice?.mode === "tech" ? "Back to tech practice" : undefined}
               transcriptionProvider={transcriptionProvider}
               onTranscriptionProvider={setTranscriptionProvider}
               whisperModel={whisperModel}
               onRetryWhisper={() => setWhisperRetry((attempt) => attempt + 1)}
+              geminiApiKey={geminiApiKey}
               groqApiKey={groqApiKey}
               supabase={supabase}
               onOpenSettings={() => setSettingsOpen(true)}
@@ -690,12 +720,14 @@ export default function App() {
         {renderedStage === "results" && sessionResult && (
           <Suspense fallback={<div className="stage-loading" aria-live="polite" />}>
             <StatsPanel
-              topic={topic}
+              topic={activeTopic}
               result={sessionResult.result}
               stats={sessionResult.stats}
               historySaveState={historySaveState}
               coachingState={coachingState}
-              onRetryCoaching={() => runCoaching(sessionResult.result, topic)}
+              techContext={practice?.techContext ?? null}
+              onPracticeAnotherTech={practice?.mode === "tech" ? () => setStage("tech") : undefined}
+              onRetryCoaching={() => runCoaching(sessionResult.result, activeTopic)}
               refineState={refineState}
               onRefineWithWhisper={refineWithWhisper}
               onRetry={() => setStage("session")}

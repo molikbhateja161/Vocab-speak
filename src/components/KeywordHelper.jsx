@@ -1,41 +1,44 @@
 import "./KeywordHelper.css";
 
 const REVEAL_BATCH = 3;
+const MAX_SPLIT_WORDS = 8;
 
-export default function KeywordHelper({ keywords, revealedCount, onReveal }) {
-  const visible = keywords.slice(0, revealedCount);
+export function KeywordHelperPill({ keywords = [], revealedCount = 0, onReveal, onHide }) {
+  if (!keywords.length) return null;
   const hasMore = revealedCount < keywords.length;
+  const isSplit = revealedCount > 0;
 
   return (
-    <div className="keyword-helper">
-      {visible.length === 0 ? (
-        <button onClick={onReveal} className="keyword-reveal">
-          <span className="keyword-reveal-icon">💡</span> Stuck? Get a few words
+    <div className="keyword-pill-bar">
+      <button
+        type="button"
+        onClick={hasMore ? onReveal : onHide}
+        className={`keyword-reveal keyword-reveal--compact ${isSplit ? "is-split" : ""}`}
+        aria-expanded={isSplit}
+      >
+        <span className="keyword-reveal-icon" aria-hidden="true">💡</span>
+        <span>
+          {!isSplit
+            ? "Stuck? Get a few words"
+            : hasMore
+              ? `More words (${revealedCount}/${keywords.length})`
+              : "Hide words"}
+        </span>
+      </button>
+      {isSplit && hasMore && onHide && (
+        <button
+          type="button"
+          onClick={onHide}
+          className="keyword-hide-pill"
+          aria-label="Hide keyword hints and reunite jelly"
+          title="Hide hints"
+        >
+          Hide
         </button>
-      ) : (
-        <div className="keyword-area">
-          <div className="keyword-chips">
-            {/* New chips mount and pop in; existing keys don't remount, so
-                already-shown chips stay still (no AnimatePresence needed). */}
-            {visible.map((word, i) => (
-              <span
-                key={word}
-                className="keyword-chip"
-                style={{ animationDelay: `${(i % REVEAL_BATCH) * 0.06}s` }}
-              >
-                {word}
-              </span>
-            ))}
-          </div>
-          {hasMore && (
-            <button onClick={onReveal} className="keyword-more">
-              show a few more
-            </button>
-          )}
-        </div>
       )}
     </div>
   );
 }
 
-export { REVEAL_BATCH };
+export default KeywordHelperPill;
+export { MAX_SPLIT_WORDS, REVEAL_BATCH };

@@ -2,6 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { JellicoSceneController } from "../lib/jellicoEngine.js";
 import { CATEGORY_PRESETS, FLAVOURS } from "../lib/jellicoShapes.js";
 
+const STABLE_FALLBACK_SLOTS = [
+  [20, 24],
+  [80, 24],
+  [22, 76],
+  [14, 50],
+  [86, 50],
+  [73, 77],
+  [50, 14],
+  [45, 86],
+];
+
 function readBackdrop(hostEl, category) {
   const isDark = typeof document !== "undefined" && document.documentElement.dataset.theme === "dark";
   if (hostEl && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
@@ -18,6 +29,7 @@ export default function JellyScene({
   mold,
   active = false,
   split = false,
+  splitLabels = [],
   picking = false,
   landed = false,
   intro = false,
@@ -27,9 +39,25 @@ export default function JellyScene({
 }) {
   const hostRef = useRef(null);
   const ctrlRef = useRef(null);
+  const wordRefs = useRef([]);
   const [paused, setPaused] = useState(false);
   const [sound, setSound] = useState(false);
   const [fallback, setFallback] = useState(false);
+
+  const shouldSplit = split || splitLabels.length > 0;
+  const splitLabelsKey = splitLabels.join("\u0000");
+
+  const syncSplitWords = (positions) => {
+    if (!positions?.length) return;
+    positions.forEach((item, idx) => {
+      const el = wordRefs.current[idx];
+      if (!el) return;
+      el.style.left = "0px";
+      el.style.top = "0px";
+      el.style.transform = `translate3d(${item.x.toFixed(1)}px, ${item.y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${Math.max(0.35, Math.min(1, item.part || 1)).toFixed(3)})`;
+      el.style.opacity = String(Math.max(0, Math.min(1, ((item.part || 1) - 0.2) / 0.6)));
+    });
+  };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -43,7 +71,14 @@ export default function JellyScene({
     const runIntro = !!intro;
     try {
       const { milk, isDark } = readBackdrop(host, category);
-      ctrl = new JellicoSceneController(canvas, { milk, dark: isDark, levelRef, onSelect, intro: runIntro });
+      ctrl = new JellicoSceneController(canvas, {
+        milk,
+        dark: isDark,
+        levelRef,
+        onSelect,
+        intro: runIntro,
+        onSplitFrame: syncSplitWords,
+      });
       if (!ctrl.gl && !ctrl.ctx2d) {
         ctrl.destroy();
         ctrl = null;
@@ -57,7 +92,7 @@ export default function JellyScene({
         } else {
           ctrl.setCategory(category);
         }
-        ctrl.setSplit(split);
+        ctrl.setSplit(shouldSplit, splitLabels);
         ctrl.setActive(active);
         ctrl.setPaused(paused);
         ctrl.setSound(sound);
@@ -80,7 +115,18 @@ export default function JellyScene({
         : null;
     themeObs?.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
+    let lastScrollY = typeof window !== "undefined" ? window.scrollY : 0;
+    const onScroll = () => {
+      if (!ctrlRef.current) return;
+      const y = window.scrollY;
+      const delta = Math.max(-120, Math.min(120, y - lastScrollY));
+      lastScrollY = y;
+      ctrlRef.current.scrollDrag(delta * 0.0028);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+
     return () => {
+      window.removeEventListener("scroll", onScroll);
       themeObs?.disconnect();
       ctrlRef.current = null;
       ctrl?.destroy();
@@ -101,8 +147,9 @@ export default function JellyScene({
   }, [category, mold]);
 
   useEffect(() => {
-    ctrlRef.current?.setSplit(split);
-  }, [split]);
+    ctrlRef.current?.setSplit(shouldSplit, splitLabels);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldSplit, splitLabelsKey]);
 
   useEffect(() => {
     ctrlRef.current?.setActive(active);
@@ -136,6 +183,24 @@ export default function JellyScene({
         role="img"
         aria-label="Interactive jelly speaking mascot"
       />
+      {splitLabels.length > 0 && (
+        <div className="jelly-split-words" aria-live="polite" aria-label="Divided jelly keywords">
+          {splitLabels.slice(0, 8).map((word, idx) => {
+            const [fx, fy] = STABLE_FALLBACK_SLOTS[idx % STABLE_FALLBACK_SLOTS.length];
+            const flavour = ["strawberry", "blueberry", "grape", "mint", "orange", "strawberry"][idx % 6];
+            return (
+              <span
+                key={word}
+                ref={(el) => { wordRefs.current[idx] = el; }}
+                className={`jelly-split-word is-${flavour}`}
+                style={{ left: `${fx}%`, top: `${fy}%` }}
+              >
+                {word}
+              </span>
+            );
+          })}
+        </div>
+      )}
       <div className="knobs">
         <button
           type="button"

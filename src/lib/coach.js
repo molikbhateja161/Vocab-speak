@@ -20,7 +20,7 @@ const ERROR_MESSAGES = {
   evaluation_settlement_failed: "Feedback could not be finalized. Wait two minutes, then retry this request.",
 };
 
-export async function evaluateTranscript({ supabase, transcript, topic, topicPrompt, difficulty, geminiApiKey, requestId }) {
+export async function evaluateTranscript({ supabase, transcript, topic, topicPrompt, difficulty, geminiApiKey, requestId, mode = "general", techContext }) {
   const authHeaders = await optionalAuthHeaders(supabase);
 
   let response;
@@ -32,7 +32,14 @@ export async function evaluateTranscript({ supabase, transcript, topic, topicPro
         ...authHeaders,
         ...(geminiApiKey ? { "X-Gemini-Api-Key": geminiApiKey } : {}),
       },
-      body: JSON.stringify({ transcript, topic, topicPrompt, difficulty, requestId }),
+      body: JSON.stringify({
+        transcript,
+        topic,
+        topicPrompt,
+        difficulty,
+        requestId,
+        ...(mode === "tech" ? { mode, techContext } : {}),
+      }),
       signal: AbortSignal.timeout(28_000),
     });
   } catch {

@@ -19,6 +19,30 @@
   text-align: center;
 }
 
+.tech-evaluation-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--jelly) 30%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--jelly) 8%, transparent);
+  color: var(--chalkdim);
+  font-size: 0.8125rem;
+}
+
+.tech-evaluation-context p {
+  margin: 0;
+}
+
+.tech-evaluation-context .tech-evaluation-badge {
+  color: var(--jelly);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
 .stats-emoji {
   display: inline-block;
   font-size: 2.25rem;

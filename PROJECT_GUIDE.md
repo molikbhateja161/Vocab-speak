@@ -12,10 +12,8 @@ Web Audio analysis:
 - Browser Web Speech API produces live text when selected.
 - Whisper.cpp WASM runs locally after the session; its quantized English model
   is downloaded on first use and cached by the browser.
-- Gemini `gemini-3.5-transcribe-live` streams live captions using a one-use
-  ephemeral token created with the app's server key or the user's page-memory
-  override.
-- Groq `whisper-large-v3-turbo` transcribes a bounded audio upload after finish.
+- Gemini `gemini-transcribe-1` transcribes a bounded audio upload after finish.
+- Groq `whisper-large-v3` transcribes a bounded audio upload after finish.
 - Web Audio samples microphone levels and estimates pitch locally for analysis.
 
 Supabase provides optional email/password accounts and private history. Practice

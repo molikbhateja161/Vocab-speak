@@ -7,8 +7,8 @@ vocabulary, and estimated voice metrics.
 ## Features
 
 - Strict category/difficulty filters and browser-local custom topics.
-- Selectable transcription: browser speech, local Whisper.cpp, live Gemini 3.5,
-  or post-session Groq Whisper Large V3 Turbo.
+- Selectable transcription: browser speech, local Whisper.cpp, post-session Gemini Transcribe 1,
+  or post-session Groq Whisper Large V3.
 - Optional mic calibration and local Web Audio level/pitch analysis.
 - Contraction-aware word counts, WPM, definite/possible filler distinctions,
   vocabulary diversity, and approximate transcript heatmaps.

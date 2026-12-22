@@ -162,16 +162,16 @@ async function runLocalWhisper(blob) {
   };
 }
 
-export async function transcribeWithGroq(blob, apiKey, signal, supabase = null) {
+async function postAudioTranscription({ endpoint, blob, apiKeyHeader, apiKey, signal, supabase = null }) {
   if (!blob?.size) throw new Error("empty_recording");
   const key = apiKey?.trim();
   const authHeaders = await optionalAuthHeaders(supabase);
-  const response = await fetch("/api/transcribe-groq", {
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       ...authHeaders,
-      ...(key ? { "X-Groq-Api-Key": key } : {}),
+      ...(key ? { [apiKeyHeader]: key } : {}),
     },
     body: JSON.stringify({
       audioBase64: await audioBase64(blob),
@@ -184,7 +184,11 @@ export async function transcribeWithGroq(blob, apiKey, signal, supabase = null) 
     throw new Error("model_unavailable");
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || "model_unavailable");
+  if (!response.ok) {
+    const err = new Error(payload.error || "model_unavailable");
+    if (typeof payload.detail === "string" && payload.detail) err.detail = payload.detail;
+    throw err;
+  }
   const segments = Array.isArray(payload.segments)
     ? payload.segments.map((segment) => ({
       text: typeof segment.text === "string" ? segment.text.trim() : "",
@@ -199,6 +203,28 @@ export async function transcribeWithGroq(blob, apiKey, signal, supabase = null) 
   };
 }
 
+export function transcribeWithGroq(blob, apiKey, signal, supabase = null) {
+  return postAudioTranscription({
+    endpoint: "/api/transcribe-groq",
+    blob,
+    apiKeyHeader: "X-Groq-Api-Key",
+    apiKey,
+    signal,
+    supabase,
+  });
+}
+
+export function transcribeWithGemini(blob, apiKey, signal, supabase = null) {
+  return postAudioTranscription({
+    endpoint: "/api/transcribe-gemini",
+    blob,
+    apiKeyHeader: "X-Gemini-Api-Key",
+    apiKey,
+    signal,
+    supabase,
+  });
+}
+
 export function transcriptionErrorMessage(error) {
   const base = apiError(error?.message);
   if (typeof error?.detail === "string" && error.detail.trim()) {
@@ -210,5 +236,6 @@ export function transcriptionErrorMessage(error) {
 export const transcriptionProviders = [
   { id: "browser", label: "Browser speech", timing: "live" },
   { id: "whisper.cpp", label: "Whisper.cpp · on-device", timing: "after session" },
-  { id: "groq-whisper", label: "Groq Whisper Large V3 Turbo", timing: "after session" },
+  { id: "gemini-transcribe", label: "Gemini Transcribe 1", timing: "after session" },
+  { id: "groq-whisper", label: "Groq Whisper Large V3", timing: "after session" },
 ];

@@ -6,7 +6,7 @@ const POINT_STEP = 14;
  * Spring-physics glossy pill backdrop inspired by Jellico's SVG `.goo` shell.
  * Parent element must use `position: relative` (or `fixed`/`sticky`) and `isolation: isolate`.
  */
-export default function GooPill({ dark = false, most = Infinity, interactive = true, className = "" }) {
+export default function GooPill({ dark = false, most = Infinity, interactive = true, scrollSag = false, className = "" }) {
   const svgRef = useRef(null);
   const uid = useId().replace(/:/g, "");
 
@@ -228,6 +228,20 @@ export default function GooPill({ dark = false, most = Infinity, interactive = t
       wake();
     };
 
+    let lastScrollY = typeof window !== "undefined" ? window.scrollY : 0;
+    const onScroll = () => {
+      if (!scrollSag || !count || reducedMotion()) return;
+      const y = window.scrollY;
+      const delta = Math.max(-120, Math.min(120, y - lastScrollY));
+      lastScrollY = y;
+      if (Math.abs(delta) < 1) return;
+      const sag = -delta * 0.95;
+      for (let i = 0; i < count; i++) {
+        vel[i] += ny[i] * sag;
+      }
+      wake();
+    };
+
     const ro = typeof window.ResizeObserver === "function" ? new ResizeObserver(layout) : null;
     ro?.observe(host);
     layout();
@@ -236,6 +250,9 @@ export default function GooPill({ dark = false, most = Infinity, interactive = t
       host.addEventListener("pointerdown", onDown);
       host.addEventListener("pointerleave", onLeave);
       window.addEventListener("pointermove", onMove, { passive: true });
+    }
+    if (scrollSag) {
+      window.addEventListener("scroll", onScroll, { passive: true });
     }
 
     return () => {
@@ -246,8 +263,11 @@ export default function GooPill({ dark = false, most = Infinity, interactive = t
         host.removeEventListener("pointerleave", onLeave);
         window.removeEventListener("pointermove", onMove);
       }
+      if (scrollSag) {
+        window.removeEventListener("scroll", onScroll);
+      }
     };
-  }, [most, interactive]);
+  }, [most, interactive, scrollSag]);
 
   return (
     <svg

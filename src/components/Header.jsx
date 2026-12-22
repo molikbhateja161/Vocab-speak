@@ -8,6 +8,7 @@ export default function Header({
   onOpenSettings,
   onHome,
   onOpenDeck = onHome,
+  onOpenTech,
   onOpenLoop,
   onOpenAccount,
   onOpenHistory,
@@ -50,7 +51,7 @@ export default function Header({
 
   return (
     <header className="site-header nav">
-      <GooPill />
+      <GooPill scrollSag />
       <div className="header-inner">
         <button className="logo logo-home" type="button" onClick={onHome} aria-label="Vocab Speak home">
           <span className="logo-mark" aria-hidden="true">V</span>
@@ -81,6 +82,15 @@ export default function Header({
             onClick={onOpenDeck}
           >
             Prompt deck
+          </button>
+          <button
+            type="button"
+            className="header-link"
+            onPointerEnter={(e) => moveBead(e.currentTarget)}
+            onFocus={(e) => moveBead(e.currentTarget)}
+            onClick={onOpenTech}
+          >
+            Tech practice
           </button>
           <button
             type="button"
